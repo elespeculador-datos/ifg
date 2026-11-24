@@ -255,12 +255,37 @@ def pruebas_clasificacion() -> None:
         ("Otra información relevante", "Resultados de los seis primeros meses de 2026", "1S 2026"),
         ("Información financiera intermedia", "La sociedad remite información financiera del segundo semestre de 2025", "2S 2025"),
         ("Otra información relevante", "Resultados correspondientes a los primeros tres meses de 2026", "1T 2026"),
+        # Revisión de Tecnología del 24/11/2026 con doce meses del IBEX 35: periodos abreviados y resultados sin la palabra
+        ("Sobre negocio y situación financiera", "Naturgy remite informe de resultados 9M26", "3T 2026"),
+        ("Sobre resultados", "Telefónica remite Resultados enero-septiembre 2026", "3T 2026"),
+        ("Sobre negocio y situación financiera", "La Sociedad remite nota de prensa sobre los resultados acumulados a 30 de septiembre de 2026", "3T 2026"),
+        ("Sobre negocio y situación financiera", "Informe de Gestión 3T 2026", "3T 2026"),
+        ("Sobre negocio y situación financiera", "Informe de actividad del tercer trimestre de 2026", "3T 2026"),
+        ("Otra información relevante", "La Sociedad remite Nota de Prensa correspondiente al 3er trimestre 2026", "3T 2026"),
+        ("Otra información relevante", "Presentación para inversores y analistas sobre la actividad del tercer trimestre de 2026", "3T 2026"),
+        ("Sobre resultados", "Bankinter remite información sobre los resultados de 2025.", "año 2025"),
+        ("Sobre resultados", "La Sociedad remite el informe de resultados a 31 de diciembre de 2025", "año 2025"),
+        ("Otra información relevante", "Solaria remite la presentación de resultados a 31.12.2025", "año 2025"),
+        ("Otra información relevante", "La Sociedad remite el Informe de Resultados correspondiente al año 2025.", "año 2025"),
+        ("Sobre resultados", "Guidance 2026", ""),
     ]
     for cat, texto, per in casos:
         ok(cn.clasificar(cat, texto) == ("resultados", "Resultados") and cn.periodo(texto, "2026-11-05") == per,
            f"resultados acumulados: «{texto[:60]}…» → Resultados {per}")
+    bankinter = "Bankinter, S.A. informa de que el próximo 22 de enero de 2026 presentará los resultados económicos correspondientes al cierre del año 2025."
+    ok(cn.periodo(bankinter, "2026-01-08") == "año 2025",
+       "el año del periodo es el de los resultados, no el de la fecha del anuncio (Bankinter, OIR 38298)")
     ok(cn.clasificar("Contratos de liquidez y contrapartida", "Información trimestral del contrato de liquidez") is None,
        "los contratos de liquidez siguen fuera")
+    ok(cn.clasificar("Programas de recompra de acciones, estabilización y autocartera - Contratos de liquidez y contrapartida",
+                     "Programa de recompra de acciones") == ("recompras", "Programa de recompra"),
+       "un programa de recompra marcado también como contrato de liquidez sigue siendo recompra (Indra, OIR 43056)")
+    ok(cn.clasificar("Sobre Gobierno corporativo", "Ferrovial remite información sobre gobierno corporativo contenida en su "
+                     "Informe de Gestión correspondiente al ejercicio 2025") is None, "el gobierno corporativo del informe de gestión no es un resultado")
+    for texto in ("MERLIN - Datos conferencia resultados 3M26 (jueves 14 de mayo @15h CET)", "Indra Group Conference Call 9M26"):
+        ok(cn.clasificar("Otra información relevante", texto) == ("resultados", "Fecha de resultados"), f"convocatoria, no resultados: «{texto[:40]}…»")
+    for texto in ("Balance energético 3T 2026", "Repsol publica datos operativos provisionales correspondientes al tercer trimestre de 2026"):
+        ok(cn.clasificar("Sobre negocio y situación financiera", texto) is None, f"datos operativos, no resultados: «{texto[:40]}…»")
     ok(cn.clasificar("Otra información relevante", "MERLIN - Dividendo a cuenta 2026") == ("dividendos", "Dividendo"), "los dividendos no cambian")
     ok(cn.clasificar("Total número de derechos de voto y de capital", "Ampliación y reducción de capital simultánea para 2ª ejecución "
                      "del dividendo opcional aprobado por la JGA de 9 de mayo de 2025") == ("dividendos", "Dividendo flexible"),
@@ -305,8 +330,15 @@ def pruebas_clasificacion() -> None:
                     ("IP", "3409"): ("resultados", "Resultados", "3T 2026"), ("IP", "3372"): ("resultados", "Resultados", "3T 2026"),
                     ("OIR", "43515"): ("resultados", "Resultados", "año 2026"), ("OIR", "43516"): ("resultados", "Resultados", "año 2026"),
                     ("OIR", "43524"): ("resultados", "Resultados", "año 2026"), ("OIR", "43528"): ("resultados", "Resultados", "2S 2025"),
-                    ("OIR", "43527"): ("resultados", "Fecha de resultados", "3T 2026")},
-       f"histórico real: se añaden exactamente Aena 43360, Cellnex 3408 y 3409, Ferrovial 3372 y los cinco de Logista y Colonial ({sorted(añadidas)})")
+                    ("OIR", "43527"): ("resultados", "Fecha de resultados", "3T 2026"),
+                    # 24/11/2026 (Tecnología): periodos abreviados, resultados sin la palabra y convocatorias
+                    ("IP", "3371"): ("resultados", "Resultados", "3T 2026"), ("OIR", "43353"): ("resultados", "Resultados", "3T 2026"),
+                    ("OIR", "43352"): ("resultados", "Resultados", "3T 2026"), ("OIR", "43347"): ("resultados", "Resultados", "3T 2026"),
+                    ("OIR", "43346"): ("resultados", "Resultados", "3T 2026"), ("OIR", "43405"): ("resultados", "Resultados", "3T 2026"),
+                    ("IP", "3393"): ("resultados", "Resultados", "3T 2026"), ("IP", "3392"): ("resultados", "Resultados", "3T 2026"),
+                    ("OIR", "43382"): ("resultados", "Fecha de resultados", "3T 2026"), ("OIR", "43381"): ("resultados", "Resultados", "3T 2026"),
+                    ("OIR", "43380"): ("resultados", "Resultados", "3T 2026")},
+       f"histórico real: se añaden exactamente Aena 43360, Cellnex 3408 y 3409, Ferrovial 3372, los cinco de Logista y Colonial y las 11 del 24/11 ({sorted(añadidas)})")
 
 
 # --------------------------------------------------------------------------- 3 bis. dividendos leídos del comunicado
@@ -467,6 +499,11 @@ def pruebas_paridad_y_bme() -> None:
     h = pd.concat([historico_servidor(), pd.DataFrame(filas, columns=cn.COLUMNAS).astype(str)], ignore_index=True)
     h = h.sort_values(["fecha", "canal", "nreg"], ascending=False).reset_index(drop=True)
     e = cn.empresas_ibex(pd.Timestamp("2026-11-21"))
+    # Las 11 clasificaciones nuevas del 24/11 (resultados con periodo abreviado o sin la palabra) no estaban en la web
+    # del 21/11: la paridad se mide sin ellas; que se añaden lo comprueba pruebas_clasificacion()
+    nuevas_24_11 = {("IP", "3371"), ("OIR", "43353"), ("OIR", "43352"), ("OIR", "43347"), ("OIR", "43346"), ("OIR", "43405"),
+                    ("IP", "3393"), ("IP", "3392"), ("OIR", "43382"), ("OIR", "43381"), ("OIR", "43380")}
+    h = h[[(r.canal, str(r.nreg)) not in nuevas_24_11 for r in h.itertuples()]]
     c = cn.clasificados(h, e)
     web = json.loads((PRUEBAS / "web-fichas-2026-11-21.json").read_text(encoding="utf-8"))["fichas"]
     hoy, inicio = pd.Timestamp("2026-11-21"), pd.Timestamp("2026-10-19")
@@ -495,7 +532,7 @@ def pruebas_paridad_y_bme() -> None:
     cn.escribir(h, c, e, len(filas), True, {"huecos_pendientes": {"IP": 0, "OIR": 0}})
     j = json.loads((cn.DATOS / "ultima.json").read_text(encoding="utf-8"))
     ok("bme" not in j and j["huecos_pendientes"] == {"IP": 0, "OIR": 0} and j["comunicados_ibex35_clasificados"] == 126,
-       f"ultima.json sin «bme», con los huecos pendientes y 126 comunicados del IBEX 35, 121 más los cinco de Logista y Colonial ({j.get('comunicados_ibex35_clasificados')})")
+       f"ultima.json sin «bme», con los huecos pendientes y 126 comunicados del IBEX 35: 121 más los cinco de Logista y Colonial, sin las 11 del 24/11 ({j.get('comunicados_ibex35_clasificados')})")
     todo = "".join(p.read_text(encoding="utf-8") for p in cn.SALIDA.rglob("*.html"))
     ok("BME" not in todo, "ninguna salida HTML menciona BME")
 

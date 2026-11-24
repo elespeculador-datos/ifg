@@ -495,7 +495,9 @@ def clasificar(categoria: str, texto: str) -> tuple[str, str] | None:
     """(caja, etiqueta) o None si no es de ninguno de los cuatro recuadros."""
     c, t = _t(categoria), _t(texto)
     todo = c + t
-    if _hay(c, " contratos de liquidez "):
+    # Un programa de recompra que el emisor marca además como «contratos de liquidez» sigue siendo recompra
+    # (Indra, OIR 43056, 05/10/2026); el informe del contrato de liquidez no nombra la recompra y queda fuera.
+    if _hay(c, " contratos de liquidez ") and not _hay(t, " recompra "):
         return None
     deuda = _hay(todo, " bonos ", " obligaciones ", " pagares ", " notas ", " warrants ", " turbos ",
                  " certificados ", " renta fija ", " cedulas ")
@@ -541,21 +543,40 @@ def clasificar(categoria: str, texto: str) -> tuple[str, str] | None:
             and _hay(t, " publicacion ", " presentacion ", " calendario ", " presentara ", " publicara "):
         return "resultados", "Fecha de resultados"
     # «Aena anuncia la celebración de la presentación de resultados…», «Anuncio webcast seguimiento de la actividad 9M»
-    trimestral = rf"\b(trimestre|trimestral|semestre|semestral|nueve meses|{MESES_ACUMULADOS}|9m|[1-4]t(\d\d)?|q[1-4]|[12]s(\d\d)?|h[12])\b"
-    if re.search(r"\b(anuncia|anuncio|convoca|convocatoria|celebracion|webcast)\b", t) and \
+    trimestral = rf"\b(trimestre|trimestral|semestre|semestral|nueve meses|{MESES_ACUMULADOS}|{PERIODO_ABREVIADO}|[1-4]t(\d\d)?|q[1-4]|[12]s(\d\d)?|h[12])\b"
+    # «MERLIN - Datos conferencia resultados 3M26 (jueves 14 de mayo @15h CET)»: es la convocatoria, no los resultados
+    if re.search(r"\b(anuncia|anuncio|convoca|convocatoria|celebracion|webcast|datos conferencia|conference call)\b", t) and \
             (_hay(t, " resultados ") or re.search(trimestral, t)):
         return "resultados", "Fecha de resultados"
-    if _hay(todo, " resultados ", " cuentas ", " informe financiero ", " informacion financiera ", " beneficio ") and re.search(
-            rf"\b(trimestre|trimestral|semestre|semestral|ejercicio|anual|anuales|nueve meses|{MESES_ACUMULADOS}|9m|[1-4]t(\d\d)?|q[1-4]|[12]s(\d\d)?|h[12]|situacion financiera)\b", t):
+    periodo_re = rf"\b(trimestre|trimestral|semestre|semestral|ejercicio|anual|anuales|nueve meses|{MESES_ACUMULADOS}|{PERIODO_ABREVIADO}|[1-4]t(\d\d)?|q[1-4]|[12]s(\d\d)?|h[12]|situacion financiera)\b"
+    if _hay(todo, " resultados ", " cuentas ", " informe financiero ", " informacion financiera ", " beneficio ") and re.search(periodo_re, t):
+        return "resultados", "Resultados"
+    # «Informe de Gestión 3T 2026» (Endesa), «Informe de actividad del tercer trimestre» (Mapfre), «Nota de Prensa
+    # correspondiente al 3er trimestre» (ACS): resultados sin la palabra, siempre con un periodo. No el gobierno
+    # corporativo que va dentro del informe de gestión anual (Ferrovial, OIR 39236)
+    if _hay(t, " informe de gestion ", " informe de actividad ", " nota de prensa ", " presentacion para inversores ") \
+            and re.search(periodo_re, t) \
+            and not _hay(todo, " gobierno corporativo ", " remuneraciones "):
+        return "resultados", "Resultados"
+    # La categoría oficial de la CNMV ya lo dice aunque el texto no nombre el periodo («Bankinter remite información
+    # sobre los resultados de 2025»): las fechas de resultados ya han salido arriba
+    if _hay(c, " sobre resultados "):
         return "resultados", "Resultados"
     return None
 
 
-PERIODOS = [(r"\b(primer|1er) trimestre\b|\b1t(\d\d)?\b|\bq1\b|\btres primeros meses\b|\bprimeros tres meses\b", "1T"), (r"\bsegundo trimestre\b|\b2t(\d\d)?\b|\bq2\b", "2T"),
-            (r"\b(tercer|3er) trimestre\b|\b3t(\d\d)?\b|\bq3\b|\bnueve meses\b|\bnueve primeros meses\b|\bprimeros nueve meses\b|\b9m\b", "3T"), (r"\bcuarto trimestre\b|\b4t(\d\d)?\b|\bq4\b", "4T"),
+# Periodos que se escriben sin «trimestre» ni «ejercicio» (revisión del 24/11/2026 con doce meses del IBEX 35):
+# «9M26», «enero-septiembre 2026», «resultados acumulados a 30 de septiembre», «resultados de 2025».
+PERIODO_ABREVIADO = (r"(3|6|9|12)m(\d\d)?|enero (a )?(marzo|junio|septiembre|diciembre)"
+                     r"|a (31 (de marzo|03)|30 (de junio|06)|30 (de septiembre|09)|31 (de diciembre|12))"
+                     r"|resultados( (de|del|correspondientes?|a|al|ano|ejercicio))* 20\d\d|ano 20\d\d")
+
+PERIODOS = [(r"\b(primer|1er) trimestre\b|\b1t(\d\d)?\b|\bq1\b|\btres primeros meses\b|\bprimeros tres meses\b|\b3m(\d\d)?\b|\benero (a )?marzo\b|\ba 31 (de marzo|03)\b", "1T"), (r"\bsegundo trimestre\b|\b2t(\d\d)?\b|\bq2\b", "2T"),
+            (r"\b(tercer|3er) trimestre\b|\b3t(\d\d)?\b|\bq3\b|\bnueve meses\b|\bnueve primeros meses\b|\bprimeros nueve meses\b|\b9m(\d\d)?\b|\benero (a )?septiembre\b|\ba 30 (de septiembre|09)\b", "3T"), (r"\bcuarto trimestre\b|\b4t(\d\d)?\b|\bq4\b", "4T"),
             # «información financiera del segundo semestre de 2025» (febrero): 2S, no 1S (35 comunicados del IBEX en 2026)
             (r"\bsegundo semestre\b|\b2s(\d\d)?\b|\bh2\b", "2S"),
-            (r"\b(primer )?semestre\b|\b1s(\d\d)?\b|\bh1\b|\bseis primeros meses\b|\bprimeros seis meses\b", "1S"), (r"\b(ejercicio|anuales?|anual)\b", "año")]
+            (r"\b(primer )?semestre\b|\b1s(\d\d)?\b|\bh1\b|\bseis primeros meses\b|\bprimeros seis meses\b|\b6m(\d\d)?\b|\benero (a )?junio\b|\ba 30 (de junio|06)\b", "1S"),
+            (r"\b(ejercicio|anuales?|anual)\b|\b12m(\d\d)?\b|\benero (a )?diciembre\b|\ba 31 (de diciembre|12)\b|\bresultados( (de|del|correspondientes?|a|al|ano|ejercicio))* 20\d\d\b|\bano 20\d\d\b", "año")]
 
 
 def periodo(texto: str, fecha: str) -> str:
@@ -564,8 +585,11 @@ def periodo(texto: str, fecha: str) -> str:
     for patron, p in PERIODOS:
         m = re.search(patron, t)
         if m:
-            corto = re.search(r"[1-4][ts](\d\d)\b", m.group(0))
-            return f"{p} {anio.group(1) if anio else ('20' + corto.group(1) if corto else fecha[:4])}"
+            # Si el propio periodo trae el año («cierre del año 2025»), manda ese: el primer año del texto puede ser
+            # la fecha del anuncio («el próximo 22 de enero de 2026 presentará…», Bankinter, OIR 38298).
+            propio = re.search(r"\b(20\d\d)\b", m.group(0))
+            corto = re.search(r"(?:[1-4][ts]|[369]m|12m)(\d\d)\b", m.group(0))
+            return f"{p} {propio.group(1) if propio else (anio.group(1) if anio else ('20' + corto.group(1) if corto else fecha[:4]))}"
     return ""
 
 
