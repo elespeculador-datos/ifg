@@ -531,5 +531,5 @@ def leer_externas(salida: Path, hoy: date, local: Path | None = None) -> tuple[l
         ev, est = agenda.con_memoria(salida, nombre, hoy, lambda t, lector=lector: lector(t, desde, hasta), descargar)
         citas.extend(ev)
         estados[nombre] = est
-    AVISOS.extend(agenda.AVISOS[previos:])
+    AVISOS.extend(a.replace("la agenda sale sin esta fuente", "el calendario por zona sale sin esta fuente") for a in agenda.AVISOS[previos:])
     return citas, estados
