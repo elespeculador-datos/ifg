@@ -24,7 +24,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Instalar dependencias
-        run: pip install requests pandas openpyxl xlrd certifi
+        run: pip install requests pandas openpyxl xlrd certifi pypdf
       - name: Certificado de airef.es (cadena que sirve y qué falla)
         run: |
           echo | openssl s_client -connect www.airef.es:443 -servername www.airef.es -showcerts 2>&1 | grep -E "^( *[0-9] s:| *i:|Verify return code|---$)" | head -40 || true
