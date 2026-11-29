@@ -37,3 +37,5 @@ Sección «La prima, día a día» de la página, en `diaria.py`:
 - **Validación del 25/11/2026**: 36 meses, de noviembre de 2023 a octubre de 2026; correlación 0,997, diferencia media −1,8 pb, máxima 5,1 pb.
 - **Si falla** cualquier descarga o lectura, la sección no sale (aviso) y la parte mensual queda igual: la pasada sigue siendo «correcta».
 - **Retraso**: el Banco de España publica con uno o dos días hábiles de retraso; la página dice la fecha del dato.
+
+- **1.1.1 (29/11/2026)**: la página de datos (9362) pasó a `/prima-de-riesgo-espana-hoy/`, porque `/prima-de-riesgo-espana/` es la pieza Evergreen 8546 «Qué es la prima de riesgo de España y cómo se calcula». El enlace del JSON-LD (`url`), el del método y el de `index.html` apuntan ahora a la página de datos. No cambia ningún dato; la versión entra en la huella, así que la página se copia una vez.
