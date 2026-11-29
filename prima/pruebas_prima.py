@@ -247,6 +247,9 @@ def prueba_escritura():
     res_b = prima.calcular(df, HOY, {})
     ok(h1 != prima.huella(res_b) and h1 == prima.huella(res), "huella: cambia con el Tesoro y es estable")
     frag = prima.fragmento(res, "2026-11-17")
+    ld = prima.ld_wp("2026-11-17")
+    ok('"url": "https://elespeculador.com/prima-de-riesgo-espana-hoy/"' in ld and '/prima-de-riesgo-espana/"' not in ld + frag,
+       "la página de datos es 9362 (/prima-de-riesgo-espana-hoy/); /prima-de-riesgo-espana/ es la pieza Evergreen 8546 (29/11/2026)")
     ok(frag.startswith(f"<!-- prima:inicio {h1} -->") and frag.rstrip().endswith("<!-- prima:fin -->"), "fragmento: marcas con huella")
     ok("Semáforo: rojo" in frag and "puntos básicos" in frag and "El pulso del Tesoro" in frag, "fragmento: semáforo y pulso del Tesoro")
     ok("$" not in frag and not re.search(r"\bnan\b", frag, flags=re.I) and "None" not in frag, "fragmento: sin $, nan ni None")

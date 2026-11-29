@@ -42,13 +42,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import diaria  # noqa: E402  (sección diaria: Banco de España y Bundesbank)
 import requests
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 API = "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/irt_lt_mcby_m"
 PAISES = {"ES": "España", "DE": "Alemania", "IT": "Italia", "FR": "Francia"}
 PARAMS = [("format", "JSON"), ("lang", "EN")] + [("geo", p) for p in PAISES]
 PORTAL = "https://ec.europa.eu/eurostat/databrowser/view/irt_lt_mcby_m/default/table?lang=en"
 METADATOS = "https://ec.europa.eu/eurostat/cache/metadata/en/irt_lt_mcby_esms.htm"
-PAGINA_WP = "https://elespeculador.com/prima-de-riesgo-espana/"
+PAGINA_WP = "https://elespeculador.com/prima-de-riesgo-espana-hoy/"  # 9362; desde el 29/11/2026, /prima-de-riesgo-espana/ es la pieza Evergreen 8546
 # Dirección pública de la salida. Sin la variable de entorno, GitHub Pages (valor histórico);
 # en el servidor smpro-datos-1, ESPEC_DATOS_BASE vale https://datos.elespeculador.com/.
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/prima/"
