@@ -1,9 +1,10 @@
 """Calendario de mercado por zona: las citas oficiales de las próximas semanas de cada zona de Bolsa.
 
-Extensión 15b del indicador 15 (agenda semanal). No descarga nada por su cuenta: toma las citas que la
-agenda ya ha leído en la misma pasada (con su memoria por fuente) y escribe, en cada pasada buena,
+Extensión 15b del indicador 15 (agenda semanal). España y Europa usan las citas que la agenda ya ha leído
+en la misma pasada; EE. UU. y Japón tienen lectores propios (leer_externas), con la misma memoria por
+fuente. Escribe, en cada pasada buena,
 
-  <salida>/zonas/<zona>.json      una zona por fichero (es, eu), contrato 1.0 con Tecnología
+  <salida>/zonas/<zona>.json      una zona por fichero (es, eu, us, jp), contrato 1.0 con Tecnología
   <salida>/zonas/esquema-1.json   el esquema JSON (draft 2020-12) con el que se valida
 
 Lo pinta en las páginas de zona de /bolsa/ el fragmento «ESPEC: calendario por zona» de Tecnología,
@@ -29,6 +30,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import agenda
+
 VERSION_ESQUEMA = "1.0.0"
 MADRID = ZoneInfo("Europe/Madrid")
 DIAS_VENTANA = 21
@@ -48,6 +51,12 @@ FUENTES = {
     "tesoro": {"nombre": "Tesoro Público", "url": URL_TESORO_CALENDARIO, "licencia": "Condiciones del Tesoro (reproducción fiel citando la fuente)"},
     "bce": {"nombre": "BCE", "url": URL_BCE, "licencia": "Política de reutilización del BCE"},
     "eurostat": {"nombre": "Eurostat", "url": URL_EUROSTAT_CALENDARIO, "licencia": "Reutilización libre citando la fuente"},
+    "fed": {"nombre": "Reserva Federal", "url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", "licencia": "Dominio público (Board of Governors)"},
+    "bls": {"nombre": "BLS", "url": "https://www.bls.gov/schedule/", "licencia": "Dominio público (BLS)"},
+    "bea": {"nombre": "BEA", "url": "https://www.bea.gov/news/schedule", "licencia": "Dominio público (BEA)"},
+    "census": {"nombre": "Oficina del Censo de EE. UU.", "url": "https://www.census.gov/economic-indicators/calendar-listview.html", "licencia": "Dominio público (obra federal, 17 U.S.C. § 105)"},
+    "mof": {"nombre": "Ministerio de Hacienda de Japón", "url": "https://www.mof.go.jp/english/policy/jgbs/auction/calendar/index.htm", "licencia": "Public Data License 1.0"},
+    "stat_jp": {"nombre": "Oficina de Estadística de Japón", "url": "https://www.stat.go.jp/english/data/cpi/1582.htm", "licencia": "Public Data License 1.0"},
 }
 
 ZONAS = {
@@ -59,6 +68,14 @@ ZONAS = {
            "nota": "Fechas oficiales de publicación: Eurostat (calendario de difusión) y BCE (calendario del Consejo de "
                    "Gobierno). Horas de Madrid; «habitual» es la hora a la que cada organismo publica de ordinario, que "
                    "no figura en su calendario. La selección de citas y su lectura son propias."},
+    "us": {"mercado": "EE. UU.", "pais": "Estados Unidos", "fuentes": ["fed", "bls", "bea", "census"],
+           "nota": "Fechas oficiales de publicación: Reserva Federal (calendario del FOMC), Oficina de Estadísticas Laborales "
+                   "(BLS), Oficina de Análisis Económico (BEA) y Oficina del Censo de EE. UU. Horas de Madrid, convertidas desde "
+                   "la de Washington; la del FOMC es la habitual. La selección de citas y su lectura son propias."},
+    "jp": {"mercado": "Japón", "pais": "Japón", "fuentes": ["mof", "stat_jp"],
+           "nota": "Elaboración propia a partir de los calendarios del Ministerio de Hacienda de Japón (subastas de deuda) y de "
+                   "la Oficina de Estadística de Japón (IPC), con la Public Data License 1.0. Fechas de Tokio; esos calendarios "
+                   "no dan la hora. La selección de citas y su lectura son propias."},
 }
 
 # Clasificación propia de cada cita: (fuente, patrón en minúsculas sobre el título de la agenda) ->
@@ -86,6 +103,27 @@ REGLAS = [
     ("eurostat", "paro", ("Empleo", "medio", "Tasa de paro de la zona euro.")),
     ("eurostat", "producción industrial", ("Actividad", "medio", "Producción de la industria de la zona euro.")),
     ("eurostat", "comercio al por menor", ("Consumo", "medio", "Ventas del comercio minorista de la zona euro.")),
+    ("fed", "decisión", ("Política monetaria", "alto", "Decisión de tipos del Comité Federal de Mercado Abierto.")),
+    ("bls", "informe de empleo", ("Empleo", "alto", "Nóminas no agrícolas, tasa de paro y salarios, en la misma publicación.")),
+    ("bls", "ipc", ("Inflación", "alto", "Índice de precios al consumo.")),
+    ("bls", "precios de producción", ("Inflación", "medio", "Precios en origen de bienes y servicios.")),
+    ("bls", "vacantes", ("Empleo", "medio", "Puestos sin cubrir, contrataciones y bajas.")),
+    ("bls", "costes laborales", ("Empleo", "medio", "Coste trimestral de salarios y prestaciones.")),
+    ("bls", "importación", ("Inflación", "bajo", "Precios de los bienes importados y exportados.")),
+    ("bls", "productividad", ("Actividad", "bajo", "Productividad y coste laboral por unidad producida.")),
+    ("bea", "pib", ("Actividad", "alto", "Crecimiento trimestral de la economía de EE. UU.")),
+    ("bea", "renta y gasto", ("Consumo", "alto", "Renta y gasto de los hogares; incluye el deflactor del consumo (PCE).")),
+    ("bea", "balanza comercial", ("Macro", "medio", "Comercio exterior de bienes y servicios, con la Oficina del Censo.")),
+    ("census", "ventas minoristas", ("Consumo", "alto", "Avance mensual de las ventas del comercio y la restauración.")),
+    ("census", "construcción residencial", ("Vivienda", "medio", "Viviendas iniciadas y permisos de obra.")),
+    ("census", "vivienda nueva", ("Vivienda", "medio", "Ventas de vivienda unifamiliar de obra nueva.")),
+    ("census", "bienes duraderos", ("Actividad", "medio", "Pedidos de bienes de equipo y de consumo duradero.")),
+    ("census", "gasto en construcción", ("Actividad", "bajo", "Inversión en construcción, pública y privada.")),
+    ("mof", "a 10 años", ("Deuda pública", "medio", "Subasta de deuda del Estado japonés a 10 años.")),
+    ("mof", "a 30 años", ("Deuda pública", "medio", "Subasta de deuda del Estado japonés a 30 años.")),
+    ("mof", "años", ("Deuda pública", "bajo", "Subasta de deuda del Estado japonés.")),
+    ("stat_jp", "ipc de tokio", ("Inflación", "medio", "Primer dato de precios del mes en Japón: el IPC de Tokio.")),
+    ("stat_jp", "ipc de japón", ("Inflación", "alto", "Índice de precios al consumo nacional.")),
 ]
 AVISOS: list[str] = []
 
@@ -211,6 +249,9 @@ def publicar(eventos: list[dict], estados: dict, hoy: date, salida: Path, ahora:
     for clave in ZONAS:
         doc = construir(clave, eventos, estados, hoy, ahora)
         validar(doc, clave)
+        if all(f["estado"] == "sin_datos" for f in doc["fuentes"]):
+            AVISOS.append(f"zonas: {clave} sin ninguna fuente con datos; se deja el fichero anterior (Tecnología lo oculta a las 48 horas)")
+            continue
         if not doc["citas"]:
             AVISOS.append(f"zonas: {clave} sale sin citas en {DIAS_MAXIMO} días")
         _atomico(carpeta / f"{clave}.json", json.dumps(doc, ensure_ascii=False, indent=1))
@@ -251,3 +292,244 @@ ESQUEMA = {
                                                 "url": {"type": "string", "pattern": "^https://"}}}}}},
     },
 }
+
+
+# --------------------------------------------------------------------------- fuentes propias de EE. UU. y Japón
+# Se leen en la misma pasada de la agenda, con su memoria (agenda.con_memoria: última lectura buena hasta
+# 35 días). Cada lector devuelve citas con la forma de agenda.evento; el título lleva «Organismo: texto».
+NUEVA_YORK = ZoneInfo("America/New_York")
+URL_FED = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+URL_BLS = "https://www.bls.gov/schedule/news_release/bls.ics"
+URL_BLS_CALENDARIO = "https://www.bls.gov/schedule/"
+URL_BEA = "https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics"
+URL_BEA_CALENDARIO = "https://www.bea.gov/news/schedule"
+URL_CENSUS_ANIO = "https://www.census.gov/economic-indicators/calendar-listview-{anio}.html"
+URL_CENSUS_ACTUAL = "https://www.census.gov/economic-indicators/calendar-listview.html"
+URL_MOF_MES = "https://www.mof.go.jp/english/policy/jgbs/auction/calendar/{aamm}e.htm"
+URL_MOF_CALENDARIO = "https://www.mof.go.jp/english/policy/jgbs/auction/calendar/index.htm"
+URL_STAT_IPC = "https://www.stat.go.jp/english/data/cpi/1582.htm"
+MESES_ES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+MESES_EN = {m[:3]: i + 1 for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august",
+                                                  "september", "october", "november", "december"])}
+ORDINALES = {"1st": "primer", "2nd": "segundo", "3rd": "tercer", "4th": "cuarto"}
+
+# BLS: título del comunicado (empieza por) -> texto del evento.
+BLS_SEGUIDAS = [
+    ("employment situation", "informe de empleo"),
+    ("consumer price index", "IPC de Estados Unidos"),
+    ("producer price index", "precios de producción (IPP)"),
+    ("job openings and labor turnover survey", "vacantes de empleo (JOLTS)"),
+    ("employment cost index", "índice de costes laborales"),
+    ("u.s. import and export price indexes", "precios de importación y exportación"),
+    ("productivity and costs", "productividad y costes laborales unitarios"),
+]
+# Oficina del Censo: indicador (empieza por) -> texto del evento. La balanza comercial se toma del BEA.
+CENSUS_SEGUIDAS = [
+    ("advance monthly sales for retail and food services", "ventas minoristas"),
+    ("new residential construction", "construcción residencial (viviendas iniciadas y permisos)"),
+    ("new residential sales", "ventas de vivienda nueva"),
+    ("advance report on durable goods", "pedidos de bienes duraderos"),
+    ("construction spending", "gasto en construcción"),
+]
+
+
+def _periodo_en(texto: str) -> str:
+    """«November 2026» -> «de noviembre de 2026»; «3rd Quarter 2026» -> «del tercer trimestre de 2026»."""
+    m = re.search(r"\b(1st|2nd|3rd|4th)\s+Quarter\s+(\d{4})", texto, re.I)
+    if m:
+        return f"del {ORDINALES[m.group(1).lower()]} trimestre de {m.group(2)}"
+    m = re.search(r"\b([A-Za-z]+)\s+(\d{4})\b", texto)
+    if m and m.group(1).lower()[:3] in MESES_EN and len(m.group(1)) >= 3:
+        return f"de {MESES_ES[MESES_EN[m.group(1).lower()[:3]] - 1]} de {m.group(2)}"
+    return ""
+
+
+def _hora_ics(ev: dict) -> tuple[date, str | None] | None:
+    """DTSTART de un VEVENT -> (fecha de Madrid, HH:MM de Madrid). Admite UTC (Z), TZID de EE. UU. y fechas sin hora."""
+    valor, params = ev.get("DTSTART", ""), ev.get("_params", "")
+    m = re.match(r"(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$", valor.strip())
+    if not m:
+        return None
+    a, mes, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if m.group(4) is None:
+        return date(a, mes, d), None
+    if m.group(7):
+        zona = ZoneInfo("UTC")
+    elif "TZID" in params.upper() and ("EASTERN" in params.upper() or "NEW_YORK" in params.upper()):
+        zona = NUEVA_YORK
+    else:
+        raise agenda.DatosRaros(f"DTSTART con zona horaria desconocida: {params}:{valor}")
+    t = datetime(a, mes, d, int(m.group(4)), int(m.group(5)), tzinfo=zona).astimezone(MADRID)
+    return t.date(), t.strftime("%H:%M")
+
+
+def leer_bls(texto: str, desde: date, hasta: date) -> list[dict]:
+    if "BEGIN:VCALENDAR" not in texto:
+        raise agenda.DatosRaros("BLS: la respuesta no es un iCalendar")
+    out = []
+    for ev in agenda._ics_eventos(texto):
+        resumen = ev.get("SUMMARY", "").strip()
+        nombre = next((n for p, n in BLS_SEGUIDAS if resumen.lower().startswith(p)), None)
+        cuando = _hora_ics(ev) if nombre else None
+        if not cuando or not desde <= cuando[0] <= hasta:
+            continue
+        out.append(agenda.evento(cuando[0].isoformat(), "bls", f"BLS: {nombre}", 2, URL_BLS_CALENDARIO, hora=cuando[1], original=resumen))
+    return out
+
+
+def leer_bea(texto: str, desde: date, hasta: date) -> list[dict]:
+    if "BEGIN:VCALENDAR" not in texto:
+        raise agenda.DatosRaros("BEA: la respuesta no es un iCalendar")
+    out = []
+    for ev in agenda._ics_eventos(texto):
+        resumen = ev.get("SUMMARY", "").strip()
+        bajo = resumen.lower()
+        if bajo.startswith("gdp (") or bajo.startswith("gross domestic product"):
+            est = re.search(r"\((advance|second|third)", bajo)
+            nombre = "PIB de EE. UU." + {"advance": " (avance)", "second": " (segunda estimación)", "third": " (tercera estimación)"}.get(est.group(1) if est else "", "")
+        elif bajo.startswith("personal income and outlays"):
+            nombre = "renta y gasto personal (PCE)"
+        elif bajo.startswith("u.s. international trade in goods and services"):
+            nombre = "balanza comercial"
+        else:
+            continue
+        cuando = _hora_ics(ev)
+        if not cuando or not desde <= cuando[0] <= hasta:
+            continue
+        periodo = _periodo_en(resumen.split(",")[-1])
+        out.append(agenda.evento(cuando[0].isoformat(), "bea", f"BEA: {nombre} {periodo}".rstrip(), 2, URL_BEA_CALENDARIO,
+                                 hora=cuando[1], original=resumen))
+    return out
+
+
+def _texto(html: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html).replace("&amp;", "&").replace("&nbsp;", " ")).strip()
+
+
+def leer_census(html: str, desde: date, hasta: date) -> list[dict]:
+    """Calendario de indicadores económicos (vista de lista): indicador, clave AAAAMMDDHHMM (hora de Washington) y periodo."""
+    filas = re.findall(r'<tr[^>]*>\s*<td[^>]*>(.*?)</td>\s*<td[^>]*sorttable_customkey="(\d{12})"[^>]*>.*?</td>\s*<td[^>]*>.*?</td>\s*<td[^>]*>(.*?)</td>', html, re.S)
+    if not filas:
+        raise agenda.DatosRaros("Oficina del Censo: el calendario no tiene la tabla esperada (sorttable_customkey)")
+    out = []
+    for indicador, clave, periodo in filas:
+        indicador = _texto(indicador)
+        nombre = next((n for p, n in CENSUS_SEGUIDAS if indicador.lower().startswith(p)), None)
+        if not nombre:
+            continue
+        t = datetime.strptime(clave, "%Y%m%d%H%M").replace(tzinfo=NUEVA_YORK).astimezone(MADRID)
+        if not desde <= t.date() <= hasta:
+            continue
+        out.append(agenda.evento(t.date().isoformat(), "census", f"Oficina del Censo: {nombre} {_periodo_en(_texto(periodo))}".rstrip(), 2,
+                                 URL_CENSUS_ACTUAL, hora=t.strftime("%H:%M"), original=f"{indicador} ({_texto(periodo)})"))
+    return out
+
+
+def leer_mof(html: str, desde: date, hasta: date) -> list[dict]:
+    """Calendario mensual de subastas del Ministerio de Hacienda de Japón: solo bonos con cupón («N-year»)."""
+    filas = re.findall(r"<tr[^>]*>\s*<td[^>]*>\s*([A-Z][a-z]{2,4})\.?\s+(\d{1,2}),\s*(\d{4})\s*</td>\s*<td[^>]*>(.*?)</td>", html, re.S)
+    if not filas:
+        raise agenda.DatosRaros("Hacienda de Japón: el calendario no tiene filas «Mon. D, AAAA»")
+    out = []
+    for mes, d, a, emision in filas:
+        emision = _texto(emision)
+        m = re.match(r"(\d{1,2})-year\b(.*)", emision)
+        if not m or mes.lower()[:3] not in MESES_EN:
+            continue
+        fecha = date(int(a), MESES_EN[mes.lower()[:3]], int(d))
+        if not desde <= fecha <= hasta:
+            continue
+        resto = m.group(2).lower()
+        clase = " ligados a la inflación" if "inflation" in resto else (" de transición climática" if "climate" in resto else "")
+        out.append(agenda.evento(fecha.isoformat(), "mof", f"Hacienda de Japón: subasta de bonos{clase} a {m.group(1)} años", 2,
+                                 URL_MOF_CALENDARIO, original=f"{mes}. {d}, {a} {emision}"))
+    return out
+
+
+def leer_stat_ipc(html: str, desde: date, hasta: date) -> list[dict]:
+    """Calendario del IPC de la Oficina de Estadística de Japón: Japón y Tokio (preliminar). Los años solo
+    aparecen cuando cambian: se arrastran y, si el mes retrocede, es que ha cambiado de año."""
+    tabla = re.search(r"<table.*?</table>", html, re.S)
+    if not tabla:
+        raise agenda.DatosRaros("Oficina de Estadística de Japón: no hay tabla en el calendario del IPC")
+    filas = [[_texto(c) for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", tr, re.S)] for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", tabla.group(0), re.S)]
+    pat = re.compile(r"([A-Za-z]+)(?:\s+(\d{1,2}))?,?\s*(\d{4})?$")
+    estado = {}   # columna -> (año, mes) del último valor leído
+
+    def fecha_col(col: int, texto: str):
+        m = pat.match(texto.strip())
+        if not m or m.group(1).lower()[:3] not in MESES_EN:
+            return None
+        mes = MESES_EN[m.group(1).lower()[:3]]
+        anio, mes_previo = estado.get(col, (None, None))
+        if m.group(3):
+            anio = int(m.group(3))
+        elif anio is None:
+            return None
+        elif mes_previo and mes < mes_previo:
+            anio += 1
+        estado[col] = (anio, mes)
+        return anio, mes, int(m.group(2)) if m.group(2) else None
+
+    out = []
+    for f in filas:
+        if len(f) < 4:
+            continue
+        for c_mes, c_pub, texto, nombre in ((0, 1, "IPC de Japón", "nacional"), (2, 3, "IPC de Tokio (preliminar)", "tokio")):
+            periodo, pub = fecha_col(c_mes, f[c_mes]), fecha_col(c_pub, f[c_pub])
+            if not periodo or not pub or pub[2] is None:
+                continue
+            fecha = date(pub[0], pub[1], pub[2])
+            if not desde <= fecha <= hasta:
+                continue
+            out.append(agenda.evento(fecha.isoformat(), "stat_jp", f"Estadística de Japón: {texto} de {MESES_ES[periodo[1] - 1]} de {periodo[0]}", 2,
+                                     URL_STAT_IPC, original=f"{f[c_mes]} -> {f[c_pub]} ({nombre})"))
+    if not out and not any(len(f) >= 4 and fecha_col(1, f[1]) for f in filas):
+        raise agenda.DatosRaros("Oficina de Estadística de Japón: el calendario del IPC no tiene fechas reconocibles")
+    return out
+
+
+def leer_externas(salida: Path, hoy: date, local: Path | None = None) -> tuple[list[dict], dict]:
+    """Lee las fuentes propias de las zonas (EE. UU. y Japón) con memoria. Devuelve (citas, estados)."""
+    desde, hasta = hoy, hoy + timedelta(days=56)
+
+    def _local(*nombres: str):
+        def _leer():
+            textos = [(local / n).read_text(encoding="utf-8") for n in nombres if (local / n).exists()]
+            if not textos:
+                raise agenda.DatosRaros(f"faltan {', '.join(nombres)} en {local}")
+            return "\n".join(textos)
+        return _leer
+
+    def _varias(urls: list[str], todas: bool = False):
+        """Descarga varias páginas y las junta; basta con que responda la primera (las siguientes pueden no existir aún)."""
+        def _leer():
+            textos = []
+            for i, u in enumerate(urls):
+                try:
+                    textos.append(agenda._get(u, esperas=[10, 30] if i == 0 else [5]))
+                except agenda.DatosRaros:
+                    if i == 0 or todas:
+                        raise
+            return "\n".join(textos)
+        return _leer
+
+    meses, d = [], date(hoy.year, hoy.month, 1)
+    while d <= hasta:
+        meses.append(d.strftime("%y%m"))
+        d = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    definicion = [
+        ("bls", leer_bls, _local("bls.ics") if local else _varias([URL_BLS])),
+        ("bea", leer_bea, _local("bea.ics") if local else _varias([URL_BEA])),
+        ("census", leer_census, _local("census.html") if local else _varias([URL_CENSUS_ANIO.format(anio=hoy.year), URL_CENSUS_ACTUAL])),
+        ("mof", leer_mof, _local("mof.htm") if local else _varias([URL_MOF_MES.format(aamm=m) for m in meses])),
+        ("stat_jp", leer_stat_ipc, _local("stat_ipc.htm") if local else _varias([URL_STAT_IPC])),
+    ]
+    citas, estados = [], {}
+    previos = len(agenda.AVISOS)
+    for nombre, lector, descargar in definicion:
+        ev, est = agenda.con_memoria(salida, nombre, hoy, lambda t, lector=lector: lector(t, desde, hasta), descargar)
+        citas.extend(ev)
+        estados[nombre] = est
+    AVISOS.extend(agenda.AVISOS[previos:])
+    return citas, estados

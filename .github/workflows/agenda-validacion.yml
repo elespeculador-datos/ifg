@@ -46,8 +46,12 @@ jobs:
           j = json.load(open("salida/agenda/datos/eventos.json", encoding="utf-8"))
           print("===== fuentes:", json.dumps(j["fuentes"], ensure_ascii=False, indent=1))
           print("semana", j["semana_inicio"], "a", j["siguiente_fin"], "| huella", j["huella"], "| citas", len(j["eventos"]))
-          for z in ("es", "eu"):
-              d = json.load(open(f"salida/agenda/zonas/{z}.json", encoding="utf-8"))
+          for z in ("es", "eu", "us", "jp"):
+              try:
+                  d = json.load(open(f"salida/agenda/zonas/{z}.json", encoding="utf-8"))
+              except FileNotFoundError:
+                  print(f"===== zona {z}: SIN FICHERO"); continue
+              print("   fuentes:", [(f["id"], f["estado"]) for f in d["fuentes"]])
               print(f"===== zona {z}: {len(d['citas'])} citas del {d['desde']} al {d['hasta']} | huella {d['huella']} | generado {d['generado']}")
               for c in d["citas"]:
                   print(" ", c["fecha"], c["hora"] or "--:--", c["hora_tipo"], c["impacto"], c["categoria"], "|", c["evento"], "|", c["fuente"]["nombre"])

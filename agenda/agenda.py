@@ -611,7 +611,8 @@ def main() -> int:
     error_zonas = None
     try:
         import zonas
-        resumen_zonas = zonas.publicar(res["todas"], res["fuentes"], hoy, salida)
+        externas, estados_ext = zonas.leer_externas(salida, hoy, Path(a.local) if a.local else None)
+        resumen_zonas = zonas.publicar(res["todas"] + externas, {**res["fuentes"], **estados_ext}, hoy, salida)
         AVISOS.extend(zonas.AVISOS)
     except Exception as e:  # noqa: BLE001
         error_zonas = f"calendario por zona: {type(e).__name__}: {e}"
