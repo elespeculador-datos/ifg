@@ -32,7 +32,7 @@ jobs:
         run: |
           openssl x509 -in nowcast/fnmt_ac_componentes_informaticos.pem -noout -subject -issuer -enddate -fingerprint -sha256
           openssl verify -CAfile "$(python -c 'import certifi; print(certifi.where())')" nowcast/fnmt_ac_componentes_informaticos.pem
-      - name: Pasada con datos reales (sin REQUESTS_CA_BUNDLE: el colector arma su propio paquete)
+      - name: Pasada con datos reales (sin REQUESTS_CA_BUNDLE, el colector arma su propio paquete)
         env:
           ESPEC_DATOS_BASE: https://datos.elespeculador.com/
         run: |
