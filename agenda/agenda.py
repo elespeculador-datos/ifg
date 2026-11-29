@@ -53,7 +53,10 @@ PAGINA_WP = "https://elespeculador.com/agenda-semanal/"
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/agenda/"
 PAGINA_LETRAS = "https://elespeculador.com/letras-del-tesoro/"
 PAGINA_BONOS = "https://elespeculador.com/bonos-y-obligaciones-del-estado/"
-CABECERAS = {"User-Agent": "ElEspeculadorAgenda/" + VERSION + " (+https://elespeculador.com; +https://github.com/elespeculador-datos/ifg)"}
+CABECERAS = {"User-Agent": "ElEspeculadorAgenda/" + VERSION + " (+https://elespeculador.com; +https://github.com/elespeculador-datos/ifg"
+              + (f"; contacto: {os.environ['ESPEC_CONTACTO']}" if os.environ.get("ESPEC_CONTACTO") else "") + ")"}
+# ESPEC_CONTACTO (opcional, en el entorno del servidor, nunca en el código): un correo de contacto. Algunos organismos
+# (el BLS de EE. UU.) rechazan con 403 las descargas automáticas que no identifican a quien las hace.
 DIAS_CACHE = 35          # una lectura antigua de una fuente vale hasta aquí si la fuente no responde
 HORIZONTE_DIAS = 14      # dos semanas: la que está en curso y la siguiente
 
@@ -590,7 +593,8 @@ def calcular(salida: Path, hoy: date, tesoro: Path | None, local: Path | None = 
     if not any(n in leidas for n in ("ine", "bce", "fed", "eurostat")):
         raise DatosRaros("Ninguna fuente externa responde y no hay lecturas guardadas: no se publica la agenda")
     return {"semana_inicio": lunes.isoformat(), "semana_fin": domingo.isoformat(), "siguiente_inicio": lunes2.isoformat(),
-            "siguiente_fin": domingo2.isoformat(), "eventos": eventos, "fuentes": estados, "huella": huella(eventos, lunes)}
+            "siguiente_fin": domingo2.isoformat(), "eventos": eventos, "fuentes": estados, "huella": huella(eventos, lunes),
+            "todas": juntar(listas, hoy, hasta)}   # todo lo leído desde hoy, para el calendario por zona (zonas.py)
 
 
 def main() -> int:
@@ -605,12 +609,26 @@ def main() -> int:
     salida = Path(a.salida)
     res = calcular(salida, hoy, Path(a.tesoro) if a.tesoro else salida.resolve().parent, Path(a.local) if a.local else None)
     cambia = escribir(res, hoy, salida, forzar=a.forzar)
+    # Calendario por zona (15b): se escribe en cada pasada buena, aunque la agenda no cambie. Si falla, la
+    # agenda ya está escrita; el colector termina con error para que se abra la incidencia (nunca en silencio).
+    error_zonas = None
+    try:
+        import zonas
+        externas, estados_ext = zonas.leer_externas(salida, hoy, Path(a.local) if a.local else None)
+        resumen_zonas = zonas.publicar(res["todas"] + externas, {**res["fuentes"], **estados_ext}, hoy, salida)
+        AVISOS.extend(zonas.AVISOS)
+    except Exception as e:  # noqa: BLE001
+        error_zonas = f"calendario por zona: {type(e).__name__}: {e}"
     for av in AVISOS:
         print(f"::warning::{av}")
     n_sem = sum(1 for e in res["eventos"] if e["fecha"] <= res["semana_fin"])
     print(f"Semana del {res['semana_inicio']}: {n_sem} citas ({sum(1 for e in res['eventos'] if e['fecha'] <= res['semana_fin'] and e['peso'] == 1)} destacadas); "
           f"semana siguiente: {len(res['eventos']) - n_sem}. Fuentes: " + ", ".join(f"{k} {v['eventos']}" for k, v in res["fuentes"].items())
           + f". {'Datos nuevos.' if cambia else 'Sin cambios.'}")
+    if error_zonas:
+        print(f"::error::{error_zonas}")
+        return 1
+    print("Calendario por zona: " + ", ".join(f"{z} {n} citas" for z, n in resumen_zonas.items()) + ".")
     return 0
 
 
