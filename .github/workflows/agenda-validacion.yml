@@ -24,7 +24,9 @@ jobs:
       - name: Instalar dependencias
         run: pip install requests
       - name: Comprobaciones sin red
-        run: python agenda/pruebas_agenda.py
+        run: |
+          python agenda/pruebas_agenda.py
+          python agenda/pruebas_zonas.py
       - name: Pasada con datos reales (el calendario del Tesoro sale de docs/letras y docs/bonos)
         env:
           ESPEC_DATOS_BASE: https://datos.elespeculador.com/
@@ -44,6 +46,11 @@ jobs:
           j = json.load(open("salida/agenda/datos/eventos.json", encoding="utf-8"))
           print("===== fuentes:", json.dumps(j["fuentes"], ensure_ascii=False, indent=1))
           print("semana", j["semana_inicio"], "a", j["siguiente_fin"], "| huella", j["huella"], "| citas", len(j["eventos"]))
+          for z in ("es", "eu"):
+              d = json.load(open(f"salida/agenda/zonas/{z}.json", encoding="utf-8"))
+              print(f"===== zona {z}: {len(d['citas'])} citas del {d['desde']} al {d['hasta']} | huella {d['huella']} | generado {d['generado']}")
+              for c in d["citas"]:
+                  print(" ", c["fecha"], c["hora"] or "--:--", c["hora_tipo"], c["impacto"], c["categoria"], "|", c["evento"], "|", c["fuente"]["nombre"])
           EOF
       - name: Guardar la salida como artefacto
         if: always()

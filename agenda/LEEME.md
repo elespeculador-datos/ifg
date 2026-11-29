@@ -34,3 +34,20 @@ Entrega a Tecnología: fragmento `https://datos.elespeculador.com/agenda/fragmen
 Validado con datos reales el 18/11/2026 (flujo `agenda-validacion`, ejecución 44365956036): INE 15 fechas en ocho semanas (IPC avance de noviembre el 27/11 a las 09:00), BCE decisión del 17/12, FOMC del 9/12 con proyecciones, Eurostat 10 euroindicadores, Tesoro 6 subastas; todas las fuentes leídas.
 
 1.0.1 (25/11/2026): el enlace al calendario del INE pasa a https://www.ine.es/dynt3/Calendario/es/calenHTML.htm; el anterior (`dyngs/INEbase/es/calendario.htm`) da 404. La huella incluye la versión, así que la página se reescribe en la primera pasada tras la fusión.
+
+## Calendario de mercado por zona (15b, contrato 1.0 con Tecnología, 29/11/2026)
+
+`agenda/zonas.py` lo llama `agenda.py` al final de cada pasada, después de escribir la agenda. No descarga nada por su cuenta: usa las citas que la agenda ya ha leído (con su memoria por fuente), desde el día de la pasada hasta ocho semanas. Escribe en `$ESPEC_DATOS_DIR/agenda/zonas/` (https://datos.elespeculador.com/agenda/zonas/):
+
+- `es.json`: INE y Tesoro Público; `eu.json`: Eurostat y BCE. Fase 1. Las de `us` y `jp` llegarán con sus propias fuentes (EE. UU.: Reserva Federal, BLS, BEA y Census, en lugar de FRED, cuyo uso comercial necesita permiso; Japón: Ministerio de Hacienda, Oficina de Estadística y Oficina del Gabinete, PDL 1.0; el Banco de Japón, solo con su permiso por escrito).
+- `esquema-1.json`: el esquema JSON (draft 2020-12) del contrato.
+
+Contrato (lo lee el fragmento «ESPEC: calendario por zona» de Tecnología, que intercepta `[espec_calendario_mercado]` y pinta con el marcado `.emc-*`):
+- `generado` (ISO 8601 con desfase, hora de Madrid) se reescribe en **cada** pasada buena, aunque no cambie ninguna cita: Tecnología oculta el bloque si pasa de 48 horas. Es lo contrario que la agenda, que no reescribe si la huella no cambia.
+- `huella`: 12 primeros caracteres del SHA-256 de `citas` y de la parte fija de `fuentes` (`id`, `nombre`, `url`, `licencia`), en JSON canónico. Solo cambia si cambian los datos.
+- Cada cita: `id`, `fecha`, `hora` (o `null`), `hora_tipo` (`oficial`, `habitual` o `sin_hora`), `mercado`, `pais`, `evento`, `categoria`, `impacto` (`alto`, `medio` o `bajo`), `nota`, `original` y `fuente` (`id`, `nombre`, `url`). La fuente es siempre el calendario oficial del organismo; ninguna cita sale sin ella.
+- Ventana: 21 días desde el día de la pasada; con menos de 8 citas se alarga de semana en semana hasta 42 días, para que el bloque tenga la altura del resto de la página; con más de 15 se quitan primero las de impacto bajo y después las medias más lejanas.
+- Categoría, impacto y nota son selección propia (`REGLAS` en `zonas.py`); describen qué se publica, nunca qué hará el mercado. Una cita sin regla sale como «Otros», impacto bajo, con aviso.
+- Si el calendario por zona falla, la agenda ya está escrita; el colector termina con error (`::error::`) para que `servidor/ejecutar.sh` abra la incidencia. La agenda conserva su versión 1.0.1: su página (9394) no se reescribe por este cambio.
+
+Comprobaciones sin red: `python agenda/pruebas_zonas.py` (34 comprobaciones: fuentes por zona, IPC, subasta sin hora, BCE con hora habitual, ventana alargada y tope, huella estable con `generado` que avanza, validación, escritura atómica, esquema y pasada completa de `agenda.py`). El flujo `agenda-validacion` las ejecuta y lista las citas de cada zona con datos reales.
