@@ -40,6 +40,7 @@ import argparse
 import base64
 import csv
 import hashlib
+import html
 import io
 import json
 import math
@@ -183,7 +184,7 @@ def _nombres(lista: list[str]) -> list[tuple[str, str]]:
             art, nombre = INDICADORES[s][:2]
             salida.append((art, nombre + ("" if s == AVANCE else f" ({s})")))
         else:
-            salida.append(("", s))
+            salida.append(("", html.escape(s, quote=False)))
     return salida
 
 
@@ -576,12 +577,13 @@ def _ejes_y(lo: float, hi: float, objetivo: int = 5) -> tuple[float, float, list
 
 
 def _svg(W: int, H: int, etiqueta: str) -> list[str]:
+    # Las clases de un <style> dentro de un SVG en línea valen para toda la página de WordPress: prefijo propio «nc-».
     return [f'<svg viewBox="0 0 {W} {H}" width="100%" style="max-width:600px" role="img" xmlns="http://www.w3.org/2000/svg" '
             f'aria-label="{etiqueta}">',
-            f'<style>.ej{{font:12px sans-serif;fill:{TINTA2}}}.ley{{font:12px sans-serif;fill:{TINTA}}}'
-            f'.fin{{font:bold 13px sans-serif;fill:{TINTA}}}</style>',
+            f'<style>.nc-ej{{font:12px sans-serif;fill:{TINTA2}}}.nc-ley{{font:12px sans-serif;fill:{TINTA}}}'
+            f'.nc-fin{{font:bold 13px sans-serif;fill:{TINTA}}}</style>',
             f'<rect width="{W}" height="{H}" fill="#ffffff"/>',
-            f'<text class="ej" x="2" y="14">Crecimiento del PIB frente al trimestre anterior, en %</text>']
+            f'<text class="nc-ej" x="2" y="14">Crecimiento del PIB frente al trimestre anterior, en %</text>']
 
 
 def grafico_trayectoria(tray: list[dict], trimestre: str) -> str:
@@ -599,7 +601,7 @@ def grafico_trayectoria(tray: list[dict], trimestre: str) -> str:
                    f"{_p(vals[0])} % el {_f(dias[0])} a {_p(vals[-1])} % el {_f(dias[-1])}; los datos están en la tabla siguiente")
     for t in ticks:
         p.append(f'<line x1="{ml}" y1="{Y(t):.1f}" x2="{W - mr}" y2="{Y(t):.1f}" stroke="{"#bdbdbd" if t == 0 else REJILLA}" stroke-width="1"/>'
-                 f'<text class="ej" x="{ml - 6}" y="{Y(t) + 4:.1f}" text-anchor="end">{_p(t, dec)}</text>')
+                 f'<text class="nc-ej" x="{ml - 6}" y="{Y(t) + 4:.1f}" text-anchor="end">{_p(t, dec)}</text>')
     # fechas del eje: la primera, el día 1 de cada mes y la última, sin pisarse
     candidatas = [(dias[0], True)]
     d = date(dias[0].year, dias[0].month, 1)
@@ -614,7 +616,7 @@ def grafico_trayectoria(tray: list[dict], trimestre: str) -> str:
             puestas.append((X(d), _dia(d)))
     puestas.append((X(dias[-1]), _dia(dias[-1])))
     for x, texto in puestas:
-        p.append(f'<text class="ej" x="{x:.1f}" y="{H - 8}" text-anchor="middle">{texto}</text>')
+        p.append(f'<text class="nc-ej" x="{x:.1f}" y="{H - 8}" text-anchor="middle">{texto}</text>')
     camino = f"M{X(dias[0]):.1f},{Y(vals[0]):.1f}"
     for dd, v in zip(dias[1:], vals[1:]):
         camino += f" H{X(dd):.1f} V{Y(v):.1f}"
@@ -623,7 +625,7 @@ def grafico_trayectoria(tray: list[dict], trimestre: str) -> str:
         titulo = f"{_f(dd)} · {nombre_indicadores(pt['indicadores'])}: {_p(v)} %"
         p.append(f'<g><title>{titulo}</title><circle cx="{X(dd):.1f}" cy="{Y(v):.1f}" r="11" fill="transparent"/>'
                  f'<circle cx="{X(dd):.1f}" cy="{Y(v):.1f}" r="4.5" fill="{AZUL}" stroke="#ffffff" stroke-width="2"/></g>')
-    p.append(f'<text class="fin" x="{X(dias[-1]) + 10:.1f}" y="{Y(vals[-1]) + 4:.1f}">{_p(vals[-1])} %</text></svg>')
+    p.append(f'<text class="nc-fin" x="{X(dias[-1]) + 10:.1f}" y="{Y(vals[-1]) + 4:.1f}">{_p(vals[-1])} %</text></svg>')
     return "".join(p)
 
 
@@ -652,16 +654,16 @@ def grafico_historial(hist: list[dict]) -> str:
                    f"{hist[-1]['trimestre']}; los datos están en la tabla siguiente")
     for tipo, texto, x, y in (("E", "Avance del INE", 8, 32), ("U", "Última estimación de MIPred", 128, 32),
                               ("I", "Primera estimación de MIPred", 8, 50)):
-        p.append(_forma(tipo, x, y - 4) + f'<text class="ley" x="{x + 10}" y="{y}">{texto}</text>')
+        p.append(_forma(tipo, x, y - 4) + f'<text class="nc-ley" x="{x + 10}" y="{y}">{texto}</text>')
     for t in ticks:
         p.append(f'<line x1="{ml}" y1="{Y(t):.1f}" x2="{W - mr}" y2="{Y(t):.1f}" stroke="{"#bdbdbd" if t == 0 else REJILLA}" stroke-width="1"/>'
-                 f'<text class="ej" x="{ml - 6}" y="{Y(t) + 4:.1f}" text-anchor="end">{_p(t, dec)}</text>')
+                 f'<text class="nc-ej" x="{ml - 6}" y="{Y(t) + 4:.1f}" text-anchor="end">{_p(t, dec)}</text>')
     anio_previo = None
     for i, h in enumerate(hist):
         x, cod = X(i), h["trimestre"]
-        p.append(f'<text class="ej" x="{x:.1f}" y="{H - 21}" text-anchor="middle">T{cod[-1]}</text>')
+        p.append(f'<text class="nc-ej" x="{x:.1f}" y="{H - 21}" text-anchor="middle">T{cod[-1]}</text>')
         if cod[:4] != anio_previo:
-            p.append(f'<text class="ej" x="{x:.1f}" y="{H - 6}" text-anchor="middle">{cod[:4]}</text>')
+            p.append(f'<text class="nc-ej" x="{x:.1f}" y="{H - 6}" text-anchor="middle">{cod[:4]}</text>')
             anio_previo = cod[:4]
         yi, yu, ye = Y(h["inicial"]["valor"]), Y(h["ultima"]["valor"]), Y(h["avance"]["valor"])
         p.append(f'<line x1="{x:.1f}" y1="{yu:.1f}" x2="{x:.1f}" y2="{ye:.1f}" stroke="#9e9e9e" stroke-width="1"/>')
@@ -683,7 +685,7 @@ def grafico_historial(hist: list[dict]) -> str:
         ys = [y - exceso for y in ys]
     xe = W - mr + 10
     for (_, tipo, texto), y in zip(filas, ys):
-        p.append(_forma(tipo, xe + 4, y, 3.5) + f'<text class="ley" x="{xe + 12}" y="{y + 4:.1f}">{texto}</text>')
+        p.append(_forma(tipo, xe + 4, y, 3.5) + f'<text class="nc-ley" x="{xe + 12}" y="{y + 4:.1f}">{texto}</text>')
     p.append("</svg>")
     return "".join(p)
 
@@ -783,7 +785,8 @@ def fragmento(res: dict, marca: str, fecha_pub: str, consultado: str, fichero: d
             ["Distancia media al avance (error medio absoluto)", f"{_p(e['mae_inicial'])} puntos", f"{_p(e['mae_ultima'])} puntos"],
             ["Raíz del error cuadrático medio", f"{_p(e['rmse_inicial'])} puntos", f"{_p(e['rmse_ultima'])} puntos"],
             ["Desviación media con signo (sesgo)", f"{_dif(e['sesgo_inicial'])} puntos", f"{_dif(e['sesgo_ultima'])} puntos"]]))
-    glosario = "".join(f"<li><strong>{s}</strong>: {d} ({o}).</li>" for s, (_, _, d, o) in INDICADORES.items())
+    esc = lambda x: html.escape(x, quote=False)
+    glosario = "".join(f"<li><strong>{esc(s)}</strong>: {esc(d)} ({esc(o)}).</li>" for s, (_, _, d, o) in INDICADORES.items())
     partes.append(
         '<h2 id="metodo">De dónde sale y cómo se lee</h2>'
         "<p>MIPred es el modelo de AIReF para estimar en tiempo real el crecimiento del PIB del trimestre en curso frente al "
@@ -802,7 +805,7 @@ def fragmento(res: dict, marca: str, fecha_pub: str, consultado: str, fichero: d
         "<p>Lectura histórica, sin predicción: la estimación es de AIReF, no de El Especulador, y el dato oficial es el del "
         "INE. Que MIPred se haya desviado de media una cantidad en el pasado no dice cuánto se desviará esta vez.</p>"
         f'<p class="has-small-font-size">{ORIGEN} (AIReF), {_enlace(PAGINA_AIREF, "«Evolución MIPred»")}, Excel del '
-        f"{_f(fichero['fecha'])} (hoja {res['hoja']}), consultado el {_f(consultado)}; siglas de los indicadores, del PDF de AIReF "
+        f"{_f(fichero['fecha'])} (hoja {html.escape(res['hoja'], quote=False)}), consultado el {_f(consultado)}; siglas de los indicadores, del PDF de AIReF "
         "«Evolución de la Predicción del PIB en tiempo real» del 20/11/2026. Reutilizado según las condiciones generales de "
         f"reutilización del {_enlace(AVISO_LEGAL, 'aviso legal de AIReF')}; AIReF no participa en esta página, ni la patrocina "
         "ni la respalda. Los datos observados del PIB que trae el Excel son del INE (Contabilidad Nacional Trimestral). Las "

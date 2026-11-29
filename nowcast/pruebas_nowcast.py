@@ -146,7 +146,8 @@ def main() -> None:
        and n.con_datos(["IASS"]) == "con el dato de la cifra de negocios de los servicios (IASS)",
        "frases con artículo: «con el dato de la…», «con los datos de la… y del…»")
     ok(n.nombre_indicadores(["VGE", "RBT"]) == "Ventas y retribuciones de las grandes empresas (VGE y RBT)"
-       and n.nombre_indicadores(["PIB(av)"]) == "Avance del PIB" and n.nombre_indicadores(["XYZ"]) == "XYZ",
+       and n.nombre_indicadores(["PIB(av)"]) == "Avance del PIB" and n.nombre_indicadores(["XYZ"]) == "XYZ"
+       and n.nombre_indicadores(["A<B&C"]) == "A&lt;B&amp;C",
        "nombres para tablas (VGE y RBT juntos, avance sin sigla, sigla desconocida tal cual)")
     ok(n._p(-0.344) == "−0,34" and n._dif(0.0001) == "0,00" and n._dif(0.15) == "+0,15" and n._dif(-0.05) == "−0,05",
        "formato español con signo menos tipográfico")
@@ -306,7 +307,8 @@ def main() -> None:
     ok("0,19 puntos" in frag and "0,11 puntos" in frag and "−0,34 puntos (por debajo del avance), en el primer trimestre de 2026" in frag,
        "fragmento: historial con los errores medios y la mayor diferencia")
     ok(frag.count("<tr>") == 1 + 6 + 1 + 11 + 1 + 3, "fragmento: tablas de la evolución (6), del historial (11) y de errores (3)")
-    ok(all(s in frag for s in n.INDICADORES) and "S&amp;P Global" not in frag, "fragmento: glosario con todas las siglas")
+    ok(all(s in frag for s in n.INDICADORES) and "(S&amp;P Global)" in frag and not re.search(r"&(?!amp;|#\d+;|[a-z]+;)", frag),
+       "fragmento: glosario con todas las siglas y sin «&» sin escapar (WordPress no tiene nada que cambiar al guardar)")
     ld = n.ld_wp("2026-11-29")
     datos_ld = json.loads(ld.split(">", 1)[1].rsplit("<", 1)[0])
     ok(datos_ld["@type"] == "Dataset" and datos_ld["url"] == n.PAGINA_WP and "AIReF" in datos_ld["creditText"], "JSON-LD válido, con la página y el crédito")
@@ -321,6 +323,8 @@ def main() -> None:
         except ET.ParseError:
             bien = False
         ok(bien and 'role="img"' in g and "aria-label=" in g and "<title>" in g, f"gráfico de {nombre}: SVG bien formado, accesible y con títulos al pasar")
+        ok(set(re.findall(r'class="([^"]+)"', g)) <= {"nc-ej", "nc-ley", "nc-fin"} and ".ej{" not in g,
+           f"gráfico de {nombre}: clases con prefijo propio (el estilo de un SVG en línea vale para toda la página)")
     ok(g1.count('r="4.5"') == 6 and "0,77 %" in g1, "gráfico de evolución: un punto por estimación y el último valor rotulado")
     ok(g2.count(f'fill="{n.NARANJA}"') == 11 + 2 and g2.count(f'fill="{n.AGUA}"') == 11 + 2, "gráfico de historial: 11 avances y 11 primeras (más leyenda y etiqueta)")
     ok(n.grafico_trayectoria(rr["trayectoria"][:1], "x") == "" and n.grafico_historial(rr["historial"][:1]) == "", "gráficos vacíos con menos de dos puntos")
