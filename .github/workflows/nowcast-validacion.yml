@@ -1,0 +1,36 @@
+name: Nowcast del PIB de AIReF (validación a mano)
+
+# Indicador 20e del catálogo de Datos (propuesto): estimación en tiempo real del PIB de AIReF (MIPred).
+# Este flujo NO tiene horario ni guarda nada en el repositorio: se lanza a mano para leer la fuente con datos
+# reales (el entorno de Datos no llega a airef.es). El disparo por push solo existe en la rama de trabajo,
+# para que GitHub registre el flujo, y se quita antes de fusionar.
+on:
+  workflow_dispatch:
+  push:
+    branches: [nowcast-airef]
+    paths: ["nowcast/**", ".github/workflows/nowcast-validacion.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar dependencias
+        run: pip install requests pandas openpyxl xlrd
+      - name: Sonda de la fuente (AIReF)
+        run: python nowcast/sonda_airef.py
+      - name: Guardar la salida como artefacto
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nowcast
+          path: salida/nowcast
+          if-no-files-found: ignore
