@@ -1,9 +1,10 @@
-name: Nowcast del PIB de AIReF (validación a mano)
+name: PIB en tiempo real de AIReF (validación a mano)
 
-# Indicador 20e del catálogo de Datos (propuesto): estimación en tiempo real del PIB de AIReF (MIPred).
-# Este flujo NO tiene horario ni guarda nada en el repositorio: se lanza a mano para leer la fuente con datos
-# reales (el entorno de Datos no llega a airef.es). El disparo por push solo existe en la rama de trabajo,
-# para que GitHub registre el flujo, y se quita antes de fusionar.
+# Indicador 20e del catálogo de Datos: estimación en tiempo real del PIB de AIReF (modelo MIPred).
+# En producción corre en el servidor smpro-datos-1 (servidor/ejecutar.sh nowcast; ver DESPLIEGUE.md).
+# Este flujo NO tiene horario ni guarda nada en el repositorio: se lanza a mano para validar la rama con
+# datos reales (el entorno de Datos no llega a airef.es). El disparo por push solo existe en la rama de
+# trabajo, para que GitHub registre el flujo, y se quita antes de fusionar.
 on:
   workflow_dispatch:
   push:
@@ -16,7 +17,7 @@ permissions:
 jobs:
   validar:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,29 +25,34 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Instalar dependencias
-        run: pip install requests pandas openpyxl xlrd certifi pypdf
-      - name: Certificado de airef.es (cadena que sirve y qué falla)
+        run: pip install requests pandas numpy openpyxl certifi
+      - name: Comprobaciones sin red
+        run: python nowcast/pruebas_nowcast.py
+      - name: El intermedio de la FNMT encadena con una raíz de certifi
         run: |
-          echo | openssl s_client -connect www.airef.es:443 -servername www.airef.es -showcerts 2>&1 | grep -E "^( *[0-9] s:| *i:|Verify return code|---$)" | head -40 || true
-          echo | openssl s_client -connect www.airef.es:443 -servername www.airef.es 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext authorityInfoAccess || true
-          curl -sS -o /dev/null -w 'curl del sistema: %{http_code}\n' https://www.airef.es/robots.txt || true
-      - name: Intermedio de la FNMT que airef.es no envía (AIA del certificado)
-        run: |
-          curl -sS -o ACCOMP.crt http://www.cert.fnmt.es/certs/ACCOMP.crt
-          openssl x509 -inform DER -in ACCOMP.crt -out ACCOMP.pem
-          openssl x509 -in ACCOMP.pem -noout -subject -issuer -dates -fingerprint -sha256
-          cat ACCOMP.pem
-          cat "$(python -c 'import certifi; print(certifi.where())')" ACCOMP.pem > bundle.pem
-          grep -c "BEGIN CERTIFICATE" bundle.pem
-          curl -sS --cacert bundle.pem -o /dev/null -w 'curl con el intermedio: %{http_code}\n' https://www.airef.es/robots.txt || true
-      - name: Sonda de la fuente (AIReF)
+          openssl x509 -in nowcast/fnmt_ac_componentes_informaticos.pem -noout -subject -issuer -enddate -fingerprint -sha256
+          openssl verify -CAfile "$(python -c 'import certifi; print(certifi.where())')" nowcast/fnmt_ac_componentes_informaticos.pem
+      - name: Pasada con datos reales (sin REQUESTS_CA_BUNDLE: el colector arma su propio paquete)
         env:
-          REQUESTS_CA_BUNDLE: bundle.pem
-        run: python nowcast/sonda_airef.py
+          ESPEC_DATOS_BASE: https://datos.elespeculador.com/
+        run: |
+          set -o pipefail
+          mkdir -p salida
+          python nowcast/nowcast.py --salida salida/nowcast | tee -a "$GITHUB_STEP_SUMMARY"
+          python nowcast/nowcast.py --salida salida/nowcast | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Fragmento y resumen al registro
+        run: |
+          echo "===== fragmento-wp.html"; sed 's/<svg[^>]*>.*<\/svg>/[SVG]/' salida/nowcast/fragmento-wp.html | sed 's/<script.*<\/script>/[LD]/'; echo
+          python - <<'EOF'
+          import json
+          j = json.load(open("salida/nowcast/datos/ultima.json", encoding="utf-8"))
+          print("===== trimestre", j["trimestre"], j["estado"], "actual", j["actual"], "fichero", j["fichero"])
+          print("errores", j["errores"])
+          EOF
       - name: Guardar la salida como artefacto
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nowcast
-          path: salida/nowcast
-          if-no-files-found: ignore
+          name: nowcast-salida
+          path: salida
+          retention-days: 14
