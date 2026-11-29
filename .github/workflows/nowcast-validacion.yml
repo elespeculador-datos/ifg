@@ -24,13 +24,24 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Instalar dependencias
-        run: pip install requests pandas openpyxl xlrd
+        run: pip install requests pandas openpyxl xlrd certifi
       - name: Certificado de airef.es (cadena que sirve y qué falla)
         run: |
           echo | openssl s_client -connect www.airef.es:443 -servername www.airef.es -showcerts 2>&1 | grep -E "^( *[0-9] s:| *i:|Verify return code|---$)" | head -40 || true
           echo | openssl s_client -connect www.airef.es:443 -servername www.airef.es 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext authorityInfoAccess || true
           curl -sS -o /dev/null -w 'curl del sistema: %{http_code}\n' https://www.airef.es/robots.txt || true
+      - name: Intermedio de la FNMT que airef.es no envía (AIA del certificado)
+        run: |
+          curl -sS -o ACCOMP.crt http://www.cert.fnmt.es/certs/ACCOMP.crt
+          openssl x509 -inform DER -in ACCOMP.crt -out ACCOMP.pem
+          openssl x509 -in ACCOMP.pem -noout -subject -issuer -dates -fingerprint -sha256
+          cat ACCOMP.pem
+          cat "$(python -c 'import certifi; print(certifi.where())')" ACCOMP.pem > bundle.pem
+          grep -c "BEGIN CERTIFICATE" bundle.pem
+          curl -sS --cacert bundle.pem -o /dev/null -w 'curl con el intermedio: %{http_code}\n' https://www.airef.es/robots.txt || true
       - name: Sonda de la fuente (AIReF)
+        env:
+          REQUESTS_CA_BUNDLE: bundle.pem
         run: python nowcast/sonda_airef.py
       - name: Guardar la salida como artefacto
         if: always()
