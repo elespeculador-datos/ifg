@@ -3,13 +3,9 @@ name: PIB en tiempo real de AIReF (validación a mano)
 # Indicador 20e del catálogo de Datos: estimación en tiempo real del PIB de AIReF (modelo MIPred).
 # En producción corre en el servidor smpro-datos-1 (servidor/ejecutar.sh nowcast; ver DESPLIEGUE.md).
 # Este flujo NO tiene horario ni guarda nada en el repositorio: se lanza a mano para validar la rama con
-# datos reales (el entorno de Datos no llega a airef.es). El disparo por push solo existe en la rama de
-# trabajo, para que GitHub registre el flujo, y se quita antes de fusionar.
+# datos reales (el entorno de Datos no llega a airef.es).
 on:
   workflow_dispatch:
-  push:
-    branches: [nowcast-airef]
-    paths: ["nowcast/**", ".github/workflows/nowcast-validacion.yml"]
 
 permissions:
   contents: read
