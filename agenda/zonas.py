@@ -4,11 +4,13 @@ Extensión 15b del indicador 15 (agenda semanal). España y Europa usan las cita
 en la misma pasada; EE. UU. y Japón tienen lectores propios (leer_externas), con la misma memoria por
 fuente. Escribe, en cada pasada buena,
 
-  <salida>/zonas/<zona>.json      una zona por fichero (es, eu, us, jp), contrato 1.0 con Tecnología
+  <salida>/zonas/<zona>.json      una zona por fichero (es, eu, us, jp, global), contrato 1.x con Tecnología
   <salida>/zonas/esquema-1.json   el esquema JSON (draft 2020-12) con el que se valida
 
 Lo pinta en las páginas de zona de /bolsa/ el fragmento «ESPEC: calendario por zona» de Tecnología,
 que intercepta el shortcode [espec_calendario_mercado] y usa el marcado .emc-* que ya existe.
+`global` (1.1) junta España, zona euro y EE. UU. para las páginas generales (/bolsa/, /mercados/,
+/geopolitica/): cada cita conserva el mercado y el país de su zona de origen; Japón no entra.
 
 Reglas del contrato:
   - `generado` se reescribe en CADA pasada buena, aunque no cambien las citas (Tecnología oculta el
@@ -32,7 +34,7 @@ from zoneinfo import ZoneInfo
 
 import agenda
 
-VERSION_ESQUEMA = "1.0.0"
+VERSION_ESQUEMA = "1.1.0"   # 1.1: zona «global» (es + eu + us)
 MADRID = ZoneInfo("Europe/Madrid")
 DIAS_VENTANA = 21
 DIAS_MAXIMO = 42
@@ -76,7 +78,24 @@ ZONAS = {
            "nota": "Elaboración propia a partir de los calendarios del Ministerio de Hacienda de Japón (subastas de deuda) y de "
                    "la Oficina de Estadística de Japón (IPC), con la Public Data License 1.0. Fechas de Tokio; esos calendarios "
                    "no dan la hora. La selección de citas y su lectura son propias."},
+    # Compuesta: las citas de sus partes, con el mercado y el país de cada parte. Mismas reglas de ventana y tope:
+    # con tres zonas suele haber más de MAX_CITAS, así que salen primero las de impacto bajo y luego las medias más lejanas.
+    "global": {"partes": ["es", "eu", "us"], "fuentes": ["ine", "tesoro", "eurostat", "bce", "fed", "bls", "bea", "census"],
+               "nota": "Fechas oficiales de publicación: INE (elaboración propia con datos extraídos del sitio web del INE: "
+                       "www.ine.es), Tesoro Público, Eurostat, BCE, Reserva Federal, Oficina de Estadísticas Laborales (BLS), "
+                       "Oficina de Análisis Económico (BEA) y Oficina del Censo de EE. UU. Horas de Madrid; «habitual» es la hora "
+                       "a la que el organismo publica de ordinario y las subastas del Tesoro no tienen hora publicada. "
+                       "La selección de citas y su lectura son propias."},
 }
+
+
+def zona_de_origen(clave: str, fuente: str) -> dict:
+    """Zona simple cuyas fuentes incluyen `fuente` (para una compuesta) o la propia zona."""
+    zona = ZONAS[clave]
+    for parte in zona.get("partes", []):
+        if fuente in ZONAS[parte]["fuentes"]:
+            return ZONAS[parte]
+    return zona
 
 # Clasificación propia de cada cita: (fuente, patrón en minúsculas sobre el título de la agenda) ->
 # (categoría, impacto, nota). Se comprueban en orden; lo más concreto va antes. Una cita que no
@@ -196,7 +215,7 @@ def huella(citas: list[dict], fuentes: list[dict]) -> str:
 def construir(clave: str, eventos: list[dict], estados: dict, hoy: date, ahora: datetime) -> dict:
     zona = ZONAS[clave]
     propias = [e for e in eventos if e["fuente"] in zona["fuentes"]]
-    citas = [cita(e, zona) for e in propias]
+    citas = [cita(e, zona_de_origen(clave, e["fuente"])) for e in propias]
     citas = [c for c in citas if c["fuente"]["url"].startswith("https://")]     # ninguna cita sin fuente
     vistos, unicas = set(), []
     for c in citas:
@@ -267,7 +286,7 @@ ESQUEMA = {
     "required": ["version", "zona", "generado", "huella", "desde", "hasta", "huso", "fuentes", "nota_fuentes", "citas"],
     "properties": {
         "version": {"type": "string", "pattern": "^1\\.\\d+\\.\\d+$"},
-        "zona": {"enum": ["es", "eu", "us", "jp"]},
+        "zona": {"enum": ["es", "eu", "us", "jp", "global"]},
         "generado": {"type": "string", "format": "date-time", "description": "ISO 8601 con desfase, hora de Madrid; se reescribe en cada pasada buena"},
         "huella": {"type": "string", "pattern": "^[0-9a-f]{12}$", "description": "SHA-256 (12 caracteres) de citas y de la parte fija de fuentes"},
         "desde": {"type": "string", "format": "date"},

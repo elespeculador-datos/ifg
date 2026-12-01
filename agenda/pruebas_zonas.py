@@ -262,12 +262,50 @@ def prueba_pasada_completa():
     script = Path(__file__).resolve().parent / "agenda.py"
     cmd = [sys.executable, str(script), "--salida", str(raiz / "agenda"), "--local", str(loc), "--fecha", HOY.isoformat(), "--tesoro", str(raiz)]
     r = subprocess.run(cmd, capture_output=True, text=True)
-    ok(r.returncode == 0 and "Calendario por zona: es " in r.stdout and all((raiz / "agenda" / "zonas" / f"{z}.json").exists() for z in ("es", "eu", "us", "jp")), f"pasada completa: termina bien y escribe las zonas: {r.stdout[-300:]} {r.stderr[-300:]}")
+    ok(r.returncode == 0 and "Calendario por zona: es " in r.stdout and all((raiz / "agenda" / "zonas" / f"{z}.json").exists() for z in ("es", "eu", "us", "jp", "global")), f"pasada completa: termina bien y escribe las zonas: {r.stdout[-300:]} {r.stderr[-300:]}")
     j = json.loads((raiz / "agenda" / "datos" / "eventos.json").read_text(encoding="utf-8"))
     ok(j["version"] == "1.0.1", "la agenda conserva su versión: su página no se reescribe por este cambio")
     r2 = subprocess.run(cmd, capture_output=True, text=True)
     ok(r2.returncode == 0 and "Sin cambios." in r2.stdout and "Calendario por zona" in r2.stdout,
        "segunda pasada: la agenda no cambia y las zonas se escriben igual")
+
+
+def prueba_global():
+    """Zona compuesta (1.1): España, zona euro y EE. UU. juntas, cada cita con su mercado; sin Japón; mismo tope."""
+    res, _ = resultado_agenda(Path(tempfile.mkdtemp()))
+    desde, hasta = HOY, HOY + timedelta(days=56)
+    ext = (zonas.leer_bls(BLS_ICS, desde, hasta) + zonas.leer_bea(BEA_ICS, desde, hasta) + zonas.leer_census(CENSUS_HTML, desde, hasta)
+           + zonas.leer_mof(MOF_HTML, desde, hasta) + zonas.leer_stat_ipc(STAT_HTML, desde, hasta))
+    todo = res["todas"] + ext
+    est = {**res["fuentes"], **{n: {"estado": "leída", "consultado": "2026-11-25"} for n in ("bls", "bea", "census", "mof", "stat_jp")}}
+    g = zonas.construir("global", todo, est, HOY, AHORA)
+    simples = {z: zonas.construir(z, todo, est, HOY, AHORA) for z in ("es", "eu", "us")}
+    ok([f["id"] for f in g["fuentes"]] == ["ine", "tesoro", "eurostat", "bce", "fed", "bls", "bea", "census"], f"global: fuentes de es, eu y us: {[f['id'] for f in g['fuentes']]}")
+    ids = {c["fuente"]["id"] for c in g["citas"]}
+    ok(not ids & {"mof", "stat_jp"}, "global: sin Japón")
+    ok({"ine", "eurostat"} <= ids and ids & {"bls", "bea", "census", "fed"}, f"global: mezcla las tres zonas: {sorted(ids)}")
+    mercados = {c["fuente"]["id"]: c["mercado"] for c in g["citas"]}
+    ok(mercados.get("ine") == "España" and mercados.get("eurostat") == "Zona euro"
+       and all(mercados[f] == "EE. UU." for f in ("fed", "bls", "bea", "census") if f in mercados),
+       f"global: cada cita con el mercado de su zona: {mercados}")
+    ok(len(g["citas"]) <= zonas.MAX_CITAS, f"global: tope de {zonas.MAX_CITAS}: {len(g['citas'])}")
+    ventana = [c for z in simples.values() for c in z["citas"] if c["fecha"] <= g["hasta"]]
+    altas = {c["id"] for c in ventana if c["impacto"] == "alto"}
+    ok(len(ventana) > zonas.MAX_CITAS and altas <= {c["id"] for c in g["citas"]},
+       f"global: con más de {zonas.MAX_CITAS} citas, no se cae ninguna de impacto alto ({len(ventana)} en la ventana)")
+    por_id = {c["id"]: c for z in simples.values() for c in z["citas"]}
+    ok(all(por_id.get(c["id"], c) == c for c in g["citas"]), "global: cada cita es idéntica a la de su zona")
+    try:
+        zonas.validar(g, "global")
+        ok(True, "")
+    except AssertionError as e:
+        ok(False, f"global: no valida: {e}")
+    ok(g["version"] == "1.1.0" and g["zona"] == "global" and "BLS" in g["nota_fuentes"] and "Japón" not in g["nota_fuentes"], "global: versión 1.1.0 y nota de fuentes")
+    ok("global" in zonas.ESQUEMA["properties"]["zona"]["enum"], "esquema: admite la zona global")
+    solo_es = {k: v for k, v in est.items() if k in ("ine", "tesoro")}
+    g2 = zonas.construir("global", res["todas"], solo_es, HOY, AHORA)
+    ok({f["id"]: f["estado"] for f in g2["fuentes"]}["bls"] == "sin_datos" and g2["citas"], "global: sale aunque falte una fuente")
+
 
 if __name__ == "__main__":
     prueba_zonas_con_la_agenda()
@@ -276,6 +314,7 @@ if __name__ == "__main__":
     prueba_validacion_y_sin_regla()
     prueba_publicar()
     prueba_lectores_externos()
+    prueba_global()
     prueba_pasada_completa()
     if FALLOS:
         print(f"{len(FALLOS)} de {N} comprobaciones fallan.")
