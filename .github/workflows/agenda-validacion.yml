@@ -46,7 +46,7 @@ jobs:
           j = json.load(open("salida/agenda/datos/eventos.json", encoding="utf-8"))
           print("===== fuentes:", json.dumps(j["fuentes"], ensure_ascii=False, indent=1))
           print("semana", j["semana_inicio"], "a", j["siguiente_fin"], "| huella", j["huella"], "| citas", len(j["eventos"]))
-          for z in ("es", "eu", "us", "jp"):
+          for z in ("es", "eu", "us", "jp", "global"):
               try:
                   d = json.load(open(f"salida/agenda/zonas/{z}.json", encoding="utf-8"))
               except FileNotFoundError:

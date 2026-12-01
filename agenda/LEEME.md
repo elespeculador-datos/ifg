@@ -35,7 +35,7 @@ Validado con datos reales el 18/11/2026 (flujo `agenda-validacion`, ejecución 4
 
 1.0.1 (25/11/2026): el enlace al calendario del INE pasa a https://www.ine.es/dynt3/Calendario/es/calenHTML.htm; el anterior (`dyngs/INEbase/es/calendario.htm`) da 404. La huella incluye la versión, así que la página se reescribe en la primera pasada tras la fusión.
 
-## Calendario de mercado por zona (15b, contrato 1.0 con Tecnología, 29/11/2026)
+## Calendario de mercado por zona (15b, contrato 1.x con Tecnología: 1.0 el 29/11/2026, 1.1 con `global` el 01/12/2026)
 
 `agenda/zonas.py` lo llama `agenda.py` al final de cada pasada, después de escribir la agenda. España y Europa usan las citas que la agenda ya ha leído; EE. UU. y Japón tienen lectores propios (`leer_externas`), con la misma memoria por fuente (`datos/fuentes/<fuente>.json`). Lee desde el día de la pasada hasta ocho semanas. Escribe en `$ESPEC_DATOS_DIR/agenda/zonas/` (https://datos.elespeculador.com/agenda/zonas/):
 
@@ -45,7 +45,8 @@ Validado con datos reales el 18/11/2026 (flujo `agenda-validacion`, ejecución 4
 - Licencias (29/11/2026): BLS y BEA, dominio público según sus propias páginas, citando la fuente. Oficina del Censo: obra federal (17 U.S.C. § 105), citando «U.S. Census Bureau». Hacienda y Estadística de Japón: Public Data License 1.0 (uso comercial permitido, compatible con CC BY 4.0), citando la fuente e indicando la elaboración propia.
 - BLS: desde los servidores de GitHub responde 403 a las descargas automáticas (validación del 29/11/2026). Si en el servidor también lo hace, se pone en su entorno `ESPEC_CONTACTO` (un correo de contacto), que se añade al User-Agent; nunca se escribe en el código. Mientras tanto, `us.json` sale sin el BLS y lo dice en `fuentes` (`sin_datos`).
 - Si ninguna fuente de una zona tiene datos (ni lectura de hoy ni memoria de 35 días), esa zona no se escribe; el fichero anterior se queda y Tecnología lo oculta a las 48 horas.
-- `esquema-1.json`: el esquema JSON (draft 2020-12) del contrato.
+- `global.json` (desde la 1.1): para las páginas generales /bolsa/, /mercados/ y /geopolitica/, en lugar del calendario de FRED. Junta las fuentes de `es`, `eu` y `us` (INE, Tesoro, Eurostat, BCE, Reserva Federal, BLS, BEA y Oficina del Censo); cada cita conserva el `mercado` y el `pais` de su zona y es idéntica a la de esa zona. Japón no entra (sin horas). Mismas reglas de ventana y tope: con tres zonas suele haber más de 15 citas en 21 días, así que se quitan primero las de impacto bajo y después las medias más lejanas; las de impacto alto se quedan. `zona` vale `"global"`.
+- `esquema-1.json`: el esquema JSON (draft 2020-12) del contrato. La 1.1 solo añade `global` a los valores de `zona`; todos los ficheros llevan `version` 1.1.0 (Tecnología valida el primer número).
 
 Contrato (lo lee el fragmento «ESPEC: calendario por zona» de Tecnología, que intercepta `[espec_calendario_mercado]` y pinta con el marcado `.emc-*`):
 - `generado` (ISO 8601 con desfase, hora de Madrid) se reescribe en **cada** pasada buena, aunque no cambie ninguna cita: Tecnología oculta el bloque si pasa de 48 horas. Es lo contrario que la agenda, que no reescribe si la huella no cambia.
@@ -55,4 +56,4 @@ Contrato (lo lee el fragmento «ESPEC: calendario por zona» de Tecnología, que
 - Categoría, impacto y nota son selección propia (`REGLAS` en `zonas.py`); describen qué se publica, nunca qué hará el mercado. Una cita sin regla sale como «Otros», impacto bajo, con aviso.
 - Si el calendario por zona falla, la agenda ya está escrita; el colector termina con error (`::error::`) para que `servidor/ejecutar.sh` abra la incidencia. La agenda conserva su versión 1.0.1: su página (9394) no se reescribe por este cambio.
 
-Comprobaciones sin red: `python agenda/pruebas_zonas.py` (50 comprobaciones: fuentes por zona, lectores de BLS, BEA, Censo, Hacienda y Estadística de Japón en su formato real (hora de Washington con el desfase de marzo, líneas plegadas, años arrastrados), IPC, subasta sin hora, BCE con hora habitual, ventana alargada y tope, huella estable con `generado` que avanza, validación, escritura atómica, esquema y pasada completa de `agenda.py`). El flujo `agenda-validacion` las ejecuta y lista las citas de cada zona con datos reales.
+Comprobaciones sin red: `python agenda/pruebas_zonas.py` (61 comprobaciones: fuentes por zona, zona `global` (mezcla, mercado de origen, sin Japón, tope sin perder las de impacto alto, citas idénticas a las de su zona), lectores de BLS, BEA, Censo, Hacienda y Estadística de Japón en su formato real (hora de Washington con el desfase de marzo, líneas plegadas, años arrastrados), IPC, subasta sin hora, BCE con hora habitual, ventana alargada y tope, huella estable con `generado` que avanza, validación, escritura atómica, esquema y pasada completa de `agenda.py`). El flujo `agenda-validacion` las ejecuta y lista las citas de cada zona con datos reales.
