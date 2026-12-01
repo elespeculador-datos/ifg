@@ -1,0 +1,443 @@
+{
+ "ultima_actualizacion": "2026-11-20",
+ "desfase_dias": 9,
+ "hoja": "MIPRED-2024",
+ "actualizaciones_12m": 82,
+ "estado": "estimando",
+ "trimestre": "2026T4",
+ "trayectoria": [
+  {
+   "fecha": "2026-11-04",
+   "indicadores": [
+    "PMIS"
+   ],
+   "valor": 0.660181
+  },
+  {
+   "fecha": "2026-11-06",
+   "indicadores": [
+    "IPI"
+   ],
+   "valor": 0.687869,
+   "cambio": 0.027688
+  },
+  {
+   "fecha": "2026-11-12",
+   "indicadores": [
+    "VGE",
+    "RBT"
+   ],
+   "valor": 0.716217,
+   "cambio": 0.028347
+  },
+  {
+   "fecha": "2026-11-16",
+   "indicadores": [
+    "AFI"
+   ],
+   "valor": 0.744857,
+   "cambio": 0.02864
+  },
+  {
+   "fecha": "2026-11-17",
+   "indicadores": [
+    "IMPB"
+   ],
+   "valor": 0.747313,
+   "cambio": 0.002456
+  },
+  {
+   "fecha": "2026-11-20",
+   "indicadores": [
+    "IASS"
+   ],
+   "valor": 0.769842,
+   "cambio": 0.022529
+  }
+ ],
+ "actual": {
+  "fecha": "2026-11-20",
+  "indicadores": [
+   "IASS"
+  ],
+  "valor": 0.769842,
+  "cambio": 0.022529
+ },
+ "inicial": {
+  "fecha": "2026-11-04",
+  "indicadores": [
+   "PMIS"
+  ],
+  "valor": 0.660181
+ },
+ "anterior": {
+  "fecha": "2026-11-17",
+  "indicadores": [
+   "IMPB"
+  ],
+  "valor": 0.747313,
+  "cambio": 0.002456
+ },
+ "n_estimaciones": 6,
+ "avance_anterior": {
+  "trimestre": "2026T3",
+  "fecha": "2026-10-30",
+  "indicadores": [
+   "PIB(av)"
+  ],
+  "valor": 0.634718,
+  "dato_actual": 0.634718
+ },
+ "historial": [
+  {
+   "trimestre": "2024T1",
+   "inicial": {
+    "fecha": "2024-01-30",
+    "indicadores": [
+     "PIB(av)"
+    ],
+    "valor": 0.595533
+   },
+   "ultima": {
+    "fecha": "2024-04-26",
+    "indicadores": [
+     "EPA"
+    ],
+    "valor": 0.747703
+   },
+   "avance": {
+    "fecha": "2024-04-30",
+    "indicadores": [
+     "PIB(av)"
+    ],
+    "valor": 0.728137
+   },
+   "dato_actual": 1.292688,
+   "n_estimaciones": 21,
+   "dif_inicial": -0.132604,
+   "dif_ultima": 0.019566,
+   "revision_ine": 0.564551
+  },
+  {
+   "trimestre": "2024T2",
+   "inicial": {
+    "fecha": "2024-05-06",
+    "indicadores": [
+     "AFI"
+    ],
+    "valor": 0.67761
+   },
+   "ultima": {
+    "fecha": "2024-07-26",
+    "indicadores": [
+     "EPA"
+    ],
+    "valor": 0.544544
+   },
+   "avance": {
+    "fecha": "2024-07-30",
+    "indicadores": [
+     "PIB(av)"
+    ],
+    "valor": 0.802429
+   },
+   "dato_actual": 0.937169,
+   "n_estimaciones": 19,
+   "dif_inicial": -0.124819,
+   "dif_ultima": -0.257885,
+   "revision_ine": 0.13474
+  },
+  {
+   "trimestre": "2024T3",
+   "inicial": {
+    "fecha": "2024-08-02",
+    "indicadores": [
+     "AFI"
+    ],
+    "valor": 0.702087
+   },
+   "ultima": {
+    "fecha": "2024-10-25",
+    "indicadores": [
+     "EPA"
+    ],
+    "valor": 0.649704
+   },
+   "avance": {
+    "fecha": "2024-10-30",
+    "indicadores": [
+     "PIB(av)"
+    ],
+    "valor": 0.828338
+   },
+   "dato_actual": 0.782303,
+   "n_estimaciones": 15,
+   "dif_inicial": -0.126251,
+   "dif_ultima": -0.178634,
+   "revision_ine": -0.046035
+  },
+  {
+   "trimestre": "2024T4",
+   "inicial": {
+    "fecha": "2024-11-05",
+    "indicadores": [
+     "AFI"
+    ],
+    "valor": 0.807166
+   },
+   "ultima": {
+    "fecha": "2025-01-28",
+    "indicadores": [
+     "EPA"
+    ],
+    "valor": 0.865598
+   },
+   "avance": {
+    "fecha": "2025-01-29",
+    "indicadores": [
+     "PIB(av)"
+    ],
+    "valor": 0.754463
+   },
+   "dato_actual": 0.656356,
+   "n_estimaciones": 20,
+   "dif_inicial": 0.052703,
+   "dif_ultima": 0.111135,
+   "revision_ine": -0.098107
+  },
+  {
+   "trimestre": "2025T1",
+   "inicial": {
+    "fecha": "2025-02-04",
+    "indicadores": [
+     "AFI"
+    ],
+    "valor": 0.625346
+   },
+   "ultima": {
+    "fecha": "2025-04-28",
+    "indicadores": [
+     "EPA"
+    ],
+    "valor": 0.786329
+   },
+   "avance": {
+    "fecha": "2025-04-29",
+    "indicadores": [
+     "PIB(av)"
+    ],
+    "valor": 0.567858
+   },
+   "dato_actual": 0.483752,
+   "n_estimaciones": 20,
+   "dif_inicial": 0.057488,
+   "dif_ultima": 0.218471,
+   "revision_ine": -0.084106
+  },
+  {
+   "trimestre": "2025T2",
+   "inicial": {
+    "fecha": "2025-05-06",
+    "indicadores": [
+     "AFI",
+     "PMIS"
+    ],
+    "valor": 0.549452
+   },
+   "ultima": {
+    "fecha": "2025-07-24",
+    "indicadores": [
+     "EPA"
+    ],
+    "valor": 0.469241
+   },
+   "avance": {
+    "fecha": "2025-07-29",
+    "indicadores": [
+     "PIB(av)"
+    ],
+    "valor": 0.734668
+   },
+   "dato_actual": 0.668126,
+   "n_estimaciones": 18,
+   "dif_inicial": -0.185216,
+   "dif_ultima": -0.265427,
+   "revision_ine": -0.066542
+  },
+  {
+   "trimestre": "2025T3",
+   "inicial": {
+    "fecha": "2025-08-04",
+    "indicadores": [
+     "AFI"
+    ],
+    "valor": 0.735053
+   },
+   "ultima": {
+    "fecha": "2025-10-24",
+    "indicadores": [
+     "EPA"
+    ],
+    "valor": 0.552302
+   },
+   "avance": {
+    "fecha": "2025-10-29",
+    "indicadores": [
+     "PIB(av)"
+    ],
+    "valor": 0.63213
+   },
+   "dato_actual": 0.567795,
+   "n_estimaciones": 18,
+   "dif_inicial": 0.102923,
+   "dif_ultima": -0.079828,
+   "revision_ine": -0.064335
+  },
+  {
+   "trimestre": "2025T4",
+   "inicial": {
+    "fecha": "2025-11-04",
+    "indicadores": [
+     "AFI"
+    ],
+    "valor": 0.557998
+   },
+   "ultima": {
+    "fecha": "2026-01-27",
+    "indicadores": [
+     "EPA"
+    ],
+    "valor": 0.717621
+   },
+   "avance": {
+    "fecha": "2026-01-30",
+    "indicadores": [
+     "PIB(av)"
+    ],
+    "valor": 0.770112
+   },
+   "dato_actual": 0.729515,
+   "n_estimaciones": 20,
+   "dif_inicial": -0.212114,
+   "dif_ultima": -0.052491,
+   "revision_ine": -0.040597
+  },
+  {
+   "trimestre": "2026T1",
+   "inicial": {
+    "fecha": "2026-02-03",
+    "indicadores": [
+     "AFI"
+    ],
+    "valor": 0.693778
+   },
+   "ultima": {
+    "fecha": "2026-04-28",
+    "indicadores": [
+     "EPA"
+    ],
+    "valor": 0.269004
+   },
+   "avance": {
+    "fecha": "2026-04-30",
+    "indicadores": [
+     "PIB(av)"
+    ],
+    "valor": 0.613856
+   },
+   "dato_actual": 0.612914,
+   "n_estimaciones": 19,
+   "dif_inicial": 0.079922,
+   "dif_ultima": -0.344852,
+   "revision_ine": -0.000942
+  },
+  {
+   "trimestre": "2026T2",
+   "inicial": {
+    "fecha": "2026-05-05",
+    "indicadores": [
+     "AFI"
+    ],
+    "valor": 0.767766
+   },
+   "ultima": {
+    "fecha": "2026-07-28",
+    "indicadores": [
+     "EPA"
+    ],
+    "valor": 0.963182
+   },
+   "avance": {
+    "fecha": "2026-07-30",
+    "indicadores": [
+     "PIB(av)"
+    ],
+    "valor": 0.692969
+   },
+   "dato_actual": 0.659864,
+   "n_estimaciones": 19,
+   "dif_inicial": 0.074797,
+   "dif_ultima": 0.270214,
+   "revision_ine": -0.033105
+  },
+  {
+   "trimestre": "2026T3",
+   "inicial": {
+    "fecha": "2026-08-05",
+    "indicadores": [
+     "PMIS"
+    ],
+    "valor": 0.670864
+   },
+   "ultima": {
+    "fecha": "2026-10-27",
+    "indicadores": [
+     "EPA"
+    ],
+    "valor": 0.397415
+   },
+   "avance": {
+    "fecha": "2026-10-30",
+    "indicadores": [
+     "PIB(av)"
+    ],
+    "valor": 0.634718
+   },
+   "dato_actual": 0.634718,
+   "n_estimaciones": 19,
+   "dif_inicial": 0.036147,
+   "dif_ultima": -0.237303,
+   "revision_ine": 0.0
+  }
+ ],
+ "errores": {
+  "n": 11,
+  "desde": "2024T1",
+  "hasta": "2026T3",
+  "mae_ultima": 0.185073,
+  "mae_inicial": 0.107726,
+  "rmse_ultima": 0.210348,
+  "sesgo_ultima": -0.072458,
+  "rmse_inicial": 0.119987,
+  "sesgo_inicial": -0.034275,
+  "max_ultima": {
+   "trimestre": "2026T1",
+   "valor": -0.344852
+  },
+  "mae_revision_ine": 0.103006
+ },
+ "version": "1.0.0",
+ "fecha_publicacion": "2026-11-29",
+ "consultado": "2026-11-29",
+ "huella": "e396cae012f5",
+ "comprobado": "2026-11-29T19:15:53+00:00",
+ "fichero": {
+  "url": "https://www.airef.es/wp-content/uploads/2026/11/MIPRED/Datos_MIPred-20261120.xlsx",
+  "nombre": "Datos_MIPred-20261120.xlsx",
+  "fecha": "2026-11-20",
+  "pagina": "https://www.airef.es/es/datalab/previsiones-del-pib-en-tiempo-real/",
+  "ultima_modificacion": null
+ },
+ "fuente": "Origen de los datos: Autoridad Independiente de Responsabilidad Fiscal (AIReF), Excel «Evolución MIPred» (https://www.airef.es/es/datalab/previsiones-del-pib-en-tiempo-real/); datos observados del PIB: INE, Contabilidad Nacional Trimestral",
+ "condiciones": "Reutilización según las condiciones generales del aviso legal de AIReF (datos.gob.es/avisolegal): citar el origen y la fecha de actualización del fichero, sin desnaturalizar la información; AIReF no participa ni respalda esta reutilización. Diferencias, medias, tablas y gráficos de El Especulador (CC BY 4.0). Contenido informativo; no es asesoramiento financiero."
+}
