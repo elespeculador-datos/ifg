@@ -105,7 +105,8 @@ def main() -> None:
     repo = AQUI.parent
     # ----- lista cerrada de páginas
     pag = w.cargar_paginas()
-    ok(len(pag) == 18 and len({p["pagina"] for p in pag.values()}) == 18, "18 colectores con 18 páginas distintas")
+    ok(len(pag) == 19 and len({p["pagina"] for p in pag.values()}) == 19, "19 colectores con 19 páginas distintas")
+    ok(pag["salidas_bolsa"] == {"pagina": 8656, "marca": "salidas_bolsa", "minimo": 3000}, "las salidas a bolsa escriben en 8656 con las marcas salidas_bolsa (sin escenario de Make)")
     ok(pag["nowcast"] == {"pagina": 9787, "marca": "nowcast", "minimo": 3000}, "el PIB en tiempo real escribe en 9787 con las marcas nowcast (sin escenario de Make)")
     ok(pag["ofertas"] == {"pagina": 8588, "marca": "opas", "minimo": 3000} and pag["calendario"]["marca"] == "dividendos" and pag["calendario"]["pagina"] == 8578,
        "OPAs escribe en 8588 con las marcas opas y el calendario en 8578 con las marcas dividendos")

@@ -1,0 +1,234 @@
+"""Pruebas de salidas_bolsa (índice 12). Sin red: FIRDS se simula.
+
+  1. El registro real se lee y cuadra con los informes anuales de la CNMV: 68 salidas de 2000 a 2025, recuento por año
+     igual al de salidas_bolsa/trabajo/cnmv_resumen_anual.csv (control con pandas).
+  2. Datos simulados con valores conocidos: resumen, huella estable, fragmento con sus marcas, motivos.
+  3. Mutaciones del registro que tienen que parar la pasada (DatosRaros).
+  4. Revisión con FIRDS simulado: admitida que FIRDS ya no tiene, acción nueva sin revisar, descartes.
+  5. Línea de órdenes: --sin-red escribe todo, no reescribe sin cambios, --forzar sí; con FIRDS simulado, código 1
+     si hay algo que curar.
+Uso: python3 salidas_bolsa/pruebas_salidas_bolsa.py
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import sys
+import tempfile
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import salidas_bolsa as sb  # noqa: E402
+
+AQUI = Path(__file__).resolve().parent
+HOY = date(2026, 12, 2)
+FALLOS: list[str] = []
+N = 0
+
+
+def ok(cond: bool, txt: str) -> None:
+    global N
+    N += 1
+    if not cond:
+        FALLOS.append(txt)
+        print(f"FALLO  {txt}")
+
+
+def lanza(fn, txt: str) -> None:
+    try:
+        fn()
+    except sb.DatosRaros:
+        ok(True, txt)
+        return
+    ok(False, f"{txt} (no ha lanzado DatosRaros)")
+
+
+def a_csv(filas: list[dict]) -> str:
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=sb.CAMPOS, lineterminator="\n")
+    w.writeheader()
+    w.writerows(filas)
+    return buf.getvalue()
+
+
+def fila(**kw) -> dict:
+    base = {c: "" for c in sb.CAMPOS}
+    base.update({"empresa": "Alfa", "isin": "ES0000000010", "anio": "2010", "tipo": "OPV", "importe_meur": "100.0",
+                 "fuente_oferta": "CNMV, Informe anual 2010, anexo I.2, p. 1 del PDF", "estado": "admitida"})
+    base.update(kw)
+    return base
+
+
+SIM = [
+    fila(empresa="Alfa & Cía", isin="ES0000000010", anio="2006", primera_sesion="2006-05-10", fuente_primera_sesion="ESMA, FIRDS"),
+    fila(empresa="Beta", isin="", anio="2006", tipo="OPS", importe_meur="", estado="excluida", fecha_exclusion="2012-03-01",
+         motivo_exclusion="Al haberse liquidado la opa formulada por la propia sociedad", fuente_exclusion="CNMV, Informe anual 2012"),
+    fila(empresa="Gamma", isin="", anio="2007", tipo="OPV y OPS", estado="excluida", fecha_exclusion="2015-06-01",
+         motivo_exclusion="Fusión por absorción por Delta", fuente_exclusion="CNMV, Informe anual 2015", nombre_hoy="Delta"),
+    fila(empresa="Épsilon", isin="ES0000000002", anio="2025", importe_meur="12.5"),
+]
+
+
+# ------------------------------------------------------------------ 1. registro real y control con pandas
+texto = (AQUI / "registro.csv").read_text(encoding="utf-8")
+real = sb.leer_registro(texto, HOY)
+ok(len(real) == 70, f"el registro tiene {len(real)} filas y no 70")
+hasta25 = [f for f in real if int(f["anio"]) <= 2025]
+ok(len(hasta25) == 68, f"{len(hasta25)} salidas de 2000 a 2025 y no 68")
+res_real = sb.resumen(real, HOY)
+cnmv = pd.read_csv(AQUI / "trabajo" / "cnmv_resumen_anual.csv")
+control = pd.DataFrame(hasta25)["anio"].astype(int).value_counts().reindex(cnmv["anio"], fill_value=0)
+ok((control.values == cnmv["salidas_con_oferta_cnmv"].values).all(), "recuento por año distinto del de la CNMV (pandas)")
+ok(all(res_real["por_anio"][str(a)] == int(n) for a, n in zip(cnmv["anio"], cnmv["salidas_con_oferta_cnmv"])),
+   "resumen()['por_anio'] distinto del de la CNMV")
+ok(res_real["admitidas"] + res_real["excluidas"] == 70, "admitidas + excluidas != 70")
+ok(res_real["anios_sin_salidas"] == [2003, 2008, 2009, 2012, 2013, 2019, 2023], f"años sin salidas: {res_real['anios_sin_salidas']}")
+ok(res_real["anios_max"] == [2006, 2007] and res_real["maximo"] == 10, "años con más salidas")
+ok(all(f["fuente_oferta"].startswith("CNMV") for f in real), "alguna oferta sin fuente de la CNMV")
+ok(all(not f["primera_sesion"] or f["fuente_primera_sesion"] for f in real), "primera sesión sin fuente")
+ok(sum(1 for f in real if f["primera_sesion"]) >= 48, "menos de 48 primeras sesiones con fuente")
+ok(not any("bolsamadrid" in json.dumps(f).lower() or "bmerv" in json.dumps(f).lower() for f in real),
+   "el registro cita a BME como fuente")
+desc = sb.leer_descartes((AQUI / "descartes.csv").read_text(encoding="utf-8"))
+ok(not set(desc) & {f["isin"] for f in real if f["isin"]}, "un ISIN está a la vez en el registro y en descartes")
+
+# ------------------------------------------------------------------ 2. datos simulados
+sim = sb.leer_registro(a_csv(SIM), HOY)
+r = sb.resumen(sim, HOY)
+ok((r["salidas"], r["admitidas"], r["excluidas"]) == (4, 2, 2), f"resumen simulado {r['salidas'], r['admitidas'], r['excluidas']}")
+ok(r["motivos"] == {"fusión": 1, "opa": 1}, f"motivos simulados {r['motivos']}")
+ok(r["por_anio"]["2006"] == 2 and r["por_anio"]["2007"] == 1 and r["por_anio"]["2025"] == 1, "por año simulado")
+ok(r["anios_max"] == [2006] and 2000 in r["anios_sin_salidas"] and 2026 not in r["anios_sin_salidas"], "máximo y huecos simulados")
+h1 = sb.huella(sim)
+ok(h1 == sb.huella(sb.leer_registro(a_csv(SIM), HOY)) and len(h1) == 12, "huella no estable")
+ok(h1 != sb.huella(sb.leer_registro(a_csv(SIM[:3] + [fila(empresa="Épsilon", isin="ES0000000002", anio="2025", importe_meur="12.6")]), HOY)),
+   "la huella no cambia al cambiar un importe")
+frag = sb.fragmento(sim, r, h1, "2026-12-02", "2026-12-02", True)
+ok(frag.startswith(f"<!-- salidas_bolsa:inicio {h1} -->") and frag.endswith("<!-- salidas_bolsa:fin -->"), "marcas del fragmento")
+ok("Alfa &amp; Cía" in frag and "Alfa & Cía" not in frag, "el nombre no se escapa en HTML")
+ok("hoy Delta" in frag and "Excluida el 01/03/2012 (opa)" in frag and "Excluida el 01/06/2015 (fusión)" in frag, "columna Hoy")
+ok("<strong>4 empresas</strong>" in frag and "1 por fusión y 1 tras una opa" in frag, "frase de entrada")
+ok("El año con más salidas fue 2006, con 2." in frag, "frase de máximos en singular")
+ok("12,5" in frag and "100,0" in frag and "—" in frag, "formato de importes")
+ok("$" not in frag and "ESMA no respalda esta publicación" in frag and "no es una recomendación" in frag, "pie del fragmento")
+filas_tabla = frag.count("<tr><td>")
+ok(filas_tabla == 4, f"la tabla tiene {filas_tabla} filas")
+ok(frag.index("Épsilon") < frag.index("Alfa"), "la tabla no va de lo más reciente a lo más antiguo")
+ok(sb.motivo_corto("Exclusión por fusión tras la finalización de la liquidación de la opa formulada por X") == "opa", "opa antes que fusión")
+ok(sb.motivo_corto("Por acuerdo del Comité Ejecutivo de la CNMV.") == "acuerdo de la CNMV", "motivo CNMV")
+ok(sb.motivo_corto("Otros.") == "otros motivos", "motivo otros")
+
+# ------------------------------------------------------------------ 3. mutaciones
+def con(i, **kw):
+    filas = [dict(f) for f in SIM]
+    filas[i].update(kw)
+    return lambda: sb.leer_registro(a_csv(filas), HOY)
+
+lanza(con(0, primera_sesion="2006-13-01"), "fecha imposible")
+lanza(con(0, primera_sesion="2006-05-10", fuente_primera_sesion=""), "primera sesión sin fuente")
+lanza(con(0, primera_sesion="2009-01-01"), "primera sesión que no casa con el año")
+lanza(con(0, isin=""), "admitida sin ISIN")
+lanza(con(0, isin="ES00000000X1"), "ISIN con formato malo")
+lanza(con(3, isin="ES0000000010"), "ISIN repetido")
+lanza(con(1, empresa="Alfa & Cía"), "empresa repetida")
+lanza(con(0, tipo="OPA"), "tipo desconocido")
+lanza(con(0, importe_meur="cien"), "importe no numérico")
+lanza(con(0, importe_meur="-5"), "importe negativo")
+lanza(con(0, anio="1999"), "año anterior a 2000")
+lanza(con(0, anio="2027"), "año futuro")
+lanza(con(0, fuente_oferta="BME"), "oferta sin la CNMV como fuente")
+lanza(con(0, estado="suspendida"), "estado desconocido")
+lanza(con(0, fecha_exclusion="2010-01-01", motivo_exclusion="x", fuente_exclusion="CNMV"), "admitida con exclusión")
+lanza(con(1, fuente_exclusion=""), "exclusión sin fuente")
+lanza(con(1, fecha_exclusion=""), "motivo de exclusión sin fecha")
+lanza(lambda: sb.leer_registro(a_csv(SIM).replace("empresa,", "compañía,", 1), HOY), "columnas cambiadas")
+lanza(lambda: sb.leer_registro(a_csv([]), HOY), "registro vacío")
+lanza(lambda: sb.leer_descartes("isin,nombre,motivo\nES123,x,y\n"), "descarte con ISIN malo")
+lanza(lambda: sb.leer_descartes("isin,nombre,motivo\nES0000000028,x,\n"), "descarte sin motivo")
+g = [dict(f) for f in SIM]
+g[2].update(primera_sesion="2007-06-01", fuente_primera_sesion="ESMA, FIRDS", fecha_exclusion="2007-01-01")
+lanza(lambda: sb.leer_registro(a_csv(g), HOY), "excluida antes de su primera sesión")
+
+# ------------------------------------------------------------------ 4. revisión con FIRDS simulado
+class Resp:
+    def __init__(self, docs):
+        self.docs = docs
+    def raise_for_status(self):
+        pass
+    def json(self):
+        return {"response": {"docs": self.docs}}
+
+
+class Sesion:
+    """Responde como FIRDS: estado de ISIN conocidos y acciones nuevas en XMAD."""
+    def __init__(self, vivos, nuevas):
+        self.vivos, self.nuevas, self.consultas = vivos, nuevas, []
+    def get(self, url, params=None, timeout=None, headers=None):
+        q = params["q"]
+        self.consultas.append(q)
+        if "mrkt_trdng_start_date:[" in q:
+            return Resp(self.nuevas)
+        docs = []
+        for isin, vivo in self.vivos.items():
+            if isin in q:
+                docs.append({"isin": isin, "mic": "XMAD", "gnr_full_name": isin, "mrkt_trdng_start_date": "2006-05-10T00:00:00Z",
+                             "mrkt_trdng_trmination_date": None if vivo else "2026-11-30T23:59:59Z"})
+                docs.append({"isin": isin, "mic": "CHIX", "mrkt_trdng_start_date": "2017-01-03T00:00:00Z", "mrkt_trdng_trmination_date": None})
+        return Resp(docs)
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        return False
+
+
+s = Sesion({"ES0000000010": True, "ES0000000002": False},
+           [{"isin": "ES0000000002", "mic": "XMAD", "gnr_full_name": "EPSILON", "mrkt_trdng_start_date": "2026-03-01T00:00:00Z"},
+            {"isin": "ES0000000036", "mic": "XMAD", "gnr_full_name": "NUEVA SA", "mrkt_trdng_start_date": "2026-11-20T00:00:00Z"},
+            {"isin": "ES0000000044", "mic": "XMAD", "gnr_full_name": "CAMBIO DE ISIN", "mrkt_trdng_start_date": "2026-10-01T00:00:00Z"},
+            {"isin": "ES0000000097", "mic": "CHIX", "gnr_full_name": "OTRO CENTRO", "mrkt_trdng_start_date": "2026-10-01T00:00:00Z"}])
+est = sb.estado_firds(s, ["ES0000000010", "ES0000000002"])
+ok(est["ES0000000010"]["admitida"] and not est["ES0000000002"]["admitida"] and est["ES0000000002"]["fin"] == "2026-11-30",
+   f"estado_firds simulado {est}")
+nv = sb.nuevas_firds(s, date(2026, 1, 1), HOY)
+ok([v["isin"] for v in nv] == ["ES0000000002", "ES0000000044", "ES0000000036"], f"nuevas_firds simulado {nv}")
+pr = sb.revisar(sim, est, nv, {"ES0000000044": "cambio de ISIN"})
+ok(len(pr) == 2 and "Épsilon" in pr[0] and "2026-11-30" in pr[0] and "NUEVA SA (ES0000000036)" in pr[1], f"revisar simulado {pr}")
+ok(sb.revisar(sim, None, None, {}) == [], "sin FIRDS no hay problemas")
+
+# ------------------------------------------------------------------ 5. línea de órdenes
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    reg = d / "registro.csv"
+    reg.write_text(a_csv(SIM), encoding="utf-8")
+    sal = d / "salida"
+    args = ["--salida", str(sal), "--registro", str(reg), "--descartes", str(d / "no-existe.csv"), "--hoy", "2026-12-02"]
+    ok(sb.main(args + ["--sin-red"]) == 0, "--sin-red no termina en 0")
+    for p in ("fragmento-wp.html", "index.html", "datos/salidas.csv", "datos/ultima.json"):
+        ok((sal / p).exists(), f"falta {p}")
+    frag1 = (sal / "fragmento-wp.html").read_text(encoding="utf-8")
+    ok(frag1.count("<!-- salidas_bolsa:inicio ") == 1 and frag1.count("<!-- salidas_bolsa:fin -->") == 1, "marcas en el fichero")
+    ultima = json.loads((sal / "datos/ultima.json").read_text(encoding="utf-8"))
+    ok(ultima["huella"] == h1 and ultima["resumen"]["salidas"] == 4 and ultima["problemas"] == [], "ultima.json")
+    csvs = list(csv.DictReader(open(sal / "datos/salidas.csv", encoding="utf-8")))
+    ok(len(csvs) == 4 and csvs[1]["motivo_exclusion_corto"] == "opa", "salidas.csv")
+    mt = (sal / "fragmento-wp.html").stat().st_mtime_ns
+    ok(sb.main(args + ["--sin-red"]) == 0 and (sal / "fragmento-wp.html").stat().st_mtime_ns == mt, "reescribe sin cambios")
+    ok(sb.main(args + ["--sin-red", "--forzar"]) == 0 and (sal / "fragmento-wp.html").stat().st_mtime_ns != mt, "--forzar no reescribe")
+    viejo = sb.requests.Session
+    sb.requests.Session = lambda: Sesion({"ES0000000010": True, "ES0000000002": True}, [])
+    try:
+        ok(sb.main(args) == 0, "con FIRDS simulado y todo en orden no termina en 0")
+        sb.requests.Session = lambda: Sesion({"ES0000000010": True, "ES0000000002": False}, [])
+        ok(sb.main(args) == 1, "con una admitida que FIRDS ya no tiene no termina en 1")
+        ok(json.loads((sal / "datos/ultima.json").read_text(encoding="utf-8"))["problemas"], "ultima.json no guarda los problemas")
+    finally:
+        sb.requests.Session = viejo
+    reg.write_text(a_csv(SIM).replace("2006-05-10", "2006-05-40"), encoding="utf-8")
+    ok(sb.main(args + ["--sin-red"]) == 2, "registro inválido no termina en 2")
+
+print(f"{N - len(FALLOS)}/{N} comprobaciones correctas")
+sys.exit(1 if FALLOS else 0)

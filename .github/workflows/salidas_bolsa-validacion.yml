@@ -1,0 +1,40 @@
+name: Salidas a bolsa en España (validación a mano)
+
+# Índice 12 del catálogo de Datos: salidas a bolsa con oferta desde 2000 (CNMV) y estado de hoy (FIRDS de ESMA).
+# En producción corre en el servidor smpro-datos-1 (servidor/ejecutar.sh salidas_bolsa; ver DESPLIEGUE.md).
+# Este flujo NO tiene horario ni guarda nada en el repositorio: se lanza a mano para validar la rama con FIRDS real.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar dependencias
+        run: pip install requests pandas
+      - name: Comprobaciones sin red
+        run: python salidas_bolsa/pruebas_salidas_bolsa.py
+      - name: Pasada con FIRDS real (código 1 = hay algo que curar, no una avería)
+        run: |
+          set +e
+          mkdir -p salida
+          python salidas_bolsa/salidas_bolsa.py --salida salida/salidas_bolsa | tee -a "$GITHUB_STEP_SUMMARY"
+          codigo=${PIPESTATUS[0]}
+          echo "código de salida: $codigo" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$codigo" -le 1 ]
+      - name: Guardar la salida como artefacto
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: salidas_bolsa-salida
+          path: salida
+          retention-days: 14
