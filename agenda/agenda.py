@@ -53,10 +53,12 @@ PAGINA_WP = "https://elespeculador.com/agenda-semanal/"
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/agenda/"
 PAGINA_LETRAS = "https://elespeculador.com/letras-del-tesoro/"
 PAGINA_BONOS = "https://elespeculador.com/bonos-y-obligaciones-del-estado/"
-CABECERAS = {"User-Agent": "ElEspeculadorAgenda/" + VERSION + " (+https://elespeculador.com; +https://github.com/elespeculador-datos/ifg"
+CABECERAS = {"User-Agent": "ElEspeculadorAgenda/" + VERSION + " (+https://elespeculador.com"
               + (f"; contacto: {os.environ['ESPEC_CONTACTO']}" if os.environ.get("ESPEC_CONTACTO") else "") + ")"}
 # ESPEC_CONTACTO (opcional, en el entorno del servidor, nunca en el código): un correo de contacto. Algunos organismos
 # (el BLS de EE. UU.) rechazan con 403 las descargas automáticas que no identifican a quien las hace.
+# Sin la dirección del repositorio de GitHub: el BLS rechaza con 403 cualquier User-Agent que la contenga, aunque lleve
+# el correo (comprobado desde el servidor el 02/12/2026: el mismo UA sin ella da 200).
 DIAS_CACHE = 35          # una lectura antigua de una fuente vale hasta aquí si la fuente no responde
 HORIZONTE_DIAS = 14      # dos semanas: la que está en curso y la siguiente
 
