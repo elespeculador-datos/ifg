@@ -68,6 +68,8 @@ FICHAS = "https://elespeculador.com/ibex35/"
 # "https://datos.elespeculador.com/". Siempre termina en barra.
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/cnmv/"
 DIAS_CAJA = 60          # antigüedad máxima de lo que sale en los recuadros
+CLASIFICADOR = "2026-11-25"  # versión de las reglas de clasificar() y periodo() (la de Tecnología rehecha el 25/11/2026):
+                             # cambiarla con cada cambio de reglas; si no coincide con la de ultima.json, se reescribe todo
 POR_CAJA = 6            # entradas por recuadro
 COLUMNAS = ["canal", "nreg", "fecha", "emisor", "categoria", "texto", "enlace"]
 # Ficha pública de cada comunicado por número de registro (relleno de huecos) y forma del enlace que guarda el RSS.
@@ -826,13 +828,15 @@ a{{color:#1f4e8c}} .pie{{color:#5b6675;font-size:.85rem;margin-top:2em}}
 
 
 def escribir(h: pd.DataFrame, c: pd.DataFrame, e: pd.DataFrame, nuevos: int, forzar: bool, extra: dict | None = None) -> bool:
-    """Reescribe si hay comunicados nuevos o si ha cambiado el día (los recuadros dependen de la fecha)."""
+    """Reescribe si hay comunicados nuevos, si ha cambiado el día (los recuadros dependen de la fecha) o si ha cambiado
+    la versión del clasificador (CLASIFICADOR): con reglas nuevas, el histórico se clasifica distinto aunque no llegue nada."""
     ahora = ahora_madrid()
     hoy = pd.Timestamp(ahora.date())
     sello = ahora.strftime("%Y-%m-%dT%H:%M")
     previo = json.loads((DATOS / "ultima.json").read_text(encoding="utf-8")) if (DATOS / "ultima.json").exists() else {}
     if (nuevos == 0 and not forzar and (SALIDA / "cajas.html").exists()
-            and str(previo.get("actualizado", ""))[:10] == sello[:10]):
+            and str(previo.get("actualizado", ""))[:10] == sello[:10]
+            and previo.get("clasificador") == CLASIFICADOR):  # con reglas nuevas se reescribe aunque no haya comunicados nuevos
         return False
     DATOS.mkdir(parents=True, exist_ok=True)
     h.to_csv(HISTORICO, index=False)
@@ -848,7 +852,7 @@ def escribir(h: pd.DataFrame, c: pd.DataFrame, e: pd.DataFrame, nuevos: int, for
     fichas(c, e, hoy, sello, inicio)
     (SALIDA / "index.html").write_text(pagina(c, hoy, sello), encoding="utf-8")
     (DATOS / "ultima.json").write_text(json.dumps({
-        "actualizado": sello, "generado": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "actualizado": sello, "generado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "clasificador": CLASIFICADOR,
         "comunicados_leidos": int(len(h)), "comunicados_ibex35_clasificados": int(len(c)),
         "por_recuadro": {k: len(entradas(c, k, hoy)) for k, _, _ in CAJAS},
         "fuente": "CNMV, RSS de información privilegiada y otra información relevante, y ficha pública de cada comunicado por número de registro", "licencia": "Comunicados de la CNMV reproducidos fielmente (gratuitos en cnmv.es); clasificación y resumen de El Especulador con licencia CC BY 4.0",

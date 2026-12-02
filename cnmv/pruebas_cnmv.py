@@ -535,6 +535,22 @@ def pruebas_paridad_y_bme() -> None:
        f"ultima.json sin «bme», con los huecos pendientes y 126 comunicados del IBEX 35: 121 más los cinco de Logista y Colonial, sin las 11 del 24/11 ({j.get('comunicados_ibex35_clasificados')})")
     todo = "".join(p.read_text(encoding="utf-8") for p in cn.SALIDA.rglob("*.html"))
     ok("BME" not in todo, "ninguna salida HTML menciona BME")
+    # Contrato de ultima.json con Tecnología (02/12/2026): la página /ibex-35-en-cifras/ (8563) lee estos campos
+    ok({"actualizado", "fuente", "licencia", "por_recuadro", "clasificador"} <= set(j)
+       and list(j["por_recuadro"]) == [k for k, _, _ in cn.CAJAS] == ["resultados", "dividendos", "recompras", "opvs-ampliaciones", "opas"]
+       and all(isinstance(v, int) and v >= 0 for v in j["por_recuadro"].values()) and cn.DIAS_CAJA == 60,
+       "contrato de ultima.json: actualizado, fuente, licencia, clasificador y por_recuadro con sus cinco claves (60 días)")
+    # Versión del clasificador (Tecnología, 02/12/2026): sin comunicados nuevos y el mismo día, solo se reescribe si cambian las reglas
+    ok(j["clasificador"] == cn.CLASIFICADOR, "ultima.json guarda la versión del clasificador")
+    ok(not cn.escribir(h, c, e, 0, False), "sin comunicados nuevos, el mismo día y con el mismo clasificador: no se reescribe")
+    j["clasificador"] = "anterior"
+    (cn.DATOS / "ultima.json").write_text(json.dumps(j, ensure_ascii=False), encoding="utf-8")
+    ok(cn.escribir(h, c, e, 0, False), "si cambia la versión del clasificador, se reescribe aunque no haya comunicados nuevos")
+    ok(json.loads((cn.DATOS / "ultima.json").read_text(encoding="utf-8"))["clasificador"] == cn.CLASIFICADOR,
+       "y ultima.json queda con la versión nueva")
+    del j["clasificador"]
+    (cn.DATOS / "ultima.json").write_text(json.dumps(j, ensure_ascii=False), encoding="utf-8")
+    ok(cn.escribir(h, c, e, 0, False), "el ultima.json de antes de este cambio (sin «clasificador») también fuerza la reescritura")
 
 
 if __name__ == "__main__":
