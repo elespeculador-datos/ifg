@@ -20,7 +20,7 @@ Trabajo previo al colector `salidas_bolsa/` (la carpeta `salidas/` está en `.gi
 
 ## Lo que falta antes del colector
 
-1. Primera sesión de las filas que FIRDS no confirma (7 con ISIN cambiado y las 28 excluidas): comunicado de la empresa en la CNMV.
+1. Primera sesión de las 22 filas que FIRDS no confirma (ni por ISIN vigente ni por nombre o ISIN anterior): comunicado de la empresa en la CNMV.
 2. Importes con diferencia de 1 M€ o más frente a la #48 (13 filas, la mayor Acciona Energía) y los que la CNMV no da por empresa (2004, 2010 y 2024).
 3. Iberia, Iberdrola Renovables y Riofisa: fecha y motivo de exclusión con un documento de la CNMV.
-4. TSK y Digi (2026): no están en ningún informe anual; folleto o comunicado en la CNMV.
+4. ~~TSK y Digi (2026)~~ Añadidas el 02/12 con sus comunicados en la CNMV (OIR 40655 y 40839 de TSK; 41897 y 41910 de Digi) y el registro de folletos de admisión (143207 y 143225). De Digi falta el importe de la parte de venta.
