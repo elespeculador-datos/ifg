@@ -186,6 +186,15 @@ def memoria_y_proteccion(web: list[dict], em: list[dict]) -> None:
            "ultima.json lleva el control de la comparación")
         ok(all(u["plazo"] == u["columna"] for u in j["ultimas"]), "ultima.json: en «ultimas», el plazo es la columna del Tesoro")
         frag = (sal / "fragmento-wp.html").read_text(encoding="utf-8")
+        ok(frag.startswith(f"<!-- bonos:inicio {j['huella']} -->"),
+           "la marca del fragmento es la huella de ultima.json (con las próximas subastas): si cambia el texto, cambia la marca")
+        sal2 = sal.parent / "con_subasta_pasada"
+        datos2 = {**datos, "proximas": [{"subasta": "2026-11-19", "indexados": False, "peticiones": "2026-11-17", "pago": "2026-11-21",
+                                          "emision": "2026-11-21"}] + datos["proximas"]}
+        bonos.escribir(datos2, "2026-11-23", sal2)
+        j2 = json.loads((sal2 / "datos" / "ultima.json").read_text(encoding="utf-8"))
+        ok((sal2 / "fragmento-wp.html").read_text(encoding="utf-8").startswith(f"<!-- bonos:inicio {j2['huella']} -->"),
+           "con una subasta del calendario ya pasada, la marca sigue siendo la huella de ultima.json (no la de todas las subastas)")
         serie = frag[frag.find("subasta a subasta"):frag.find("La media de cada año")]
         ok(serie.find("<tr><td>19/11/2026</td><td>Obligación 3,20 % (VR 8a 11m)</td><td>3,842 %") > 0
            and serie.find("<tr><td>05/11/2026</td><td>Obligación 3,40 %</td><td>3,802 %") > serie.find("19/11/2026"),
