@@ -139,6 +139,12 @@ if __name__ == "__main__":
     ok(h1 == letras.huella(d, "2026-11-19"), "la huella no cambia entre dos días sin subasta")
     ok(h1 != letras.huella(d, "2026-11-21"), "la huella cambia cuando pasa una subasta del calendario")
     ok(h1 != letras.huella(d, ""), "la huella con fecha no es la antigua (todas desde enero)")
+    dc = {**d, "tenedores": {"ultimo": {**d["tenedores"]["ultimo"]}, "anios": {2025: {"personas_fisicas": 1.0, "total": 2.0}}}}  # simulados
+    for dia in ("2026-11-18", "2026-11-21"):
+        ok(letras.fragmento(dc, dia).startswith(f"<!-- letras:inicio {letras.huella(d, dia)} -->"),
+           f"la marca del fragmento es la huella con fecha ({dia}): si cambian las próximas subastas, cambia la marca")
+    ok(letras.fragmento(dc, "2026-11-18").split("\n", 1)[0] != letras.fragmento(dc, "2026-11-21").split("\n", 1)[0],
+       "la marca cambia cuando pasa una subasta del calendario (el DIARIO y la escritura directa reescriben)")
     # Llamadas a nota «[1]» en las celdas del Tesoro (19/11/2026: 2.ª vuelta pendiente de anunciar).
     ok(letras._dec("2,345[1]") == 2.345 and letras._dec("[1] 1.886,84") == 1886.84, "_dec quita la llamada a nota y lee la cifra")
     ok(letras._dec("[1]") is None and letras._dec("-") is None, "_dec: la nota sola vale None, como el guion")

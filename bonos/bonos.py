@@ -735,7 +735,7 @@ def _valor(w: dict) -> str:
 
 def fragmento(datos: dict, fecha: str) -> str:
     sub, web = datos["subastas"], datos["ultimas"]
-    partes = [f"<!-- bonos:inicio {huella(datos)} -->",
+    partes = [f"<!-- bonos:inicio {huella(datos, fecha)} -->",
               f'<p class="has-small-font-size">Actualizado el {_f(fecha)} con los datos del Tesoro Público.</p>']
     diez = next((w for w in web if w["grupo"] == "obligaciones" and w["columna"] == 10), None)
     if diez:

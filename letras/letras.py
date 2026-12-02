@@ -470,7 +470,7 @@ def fragmento(datos: dict, fecha: str) -> str:
     sub = datos["subastas"]
     ult = ultima_por_plazo(sub)
     doce = ult.get(12)
-    partes = [f"<!-- letras:inicio {huella(datos)} -->",
+    partes = [f"<!-- letras:inicio {huella(datos, fecha)} -->",
               f'<p class="has-small-font-size">Actualizado el {_f(fecha)} con los datos del Tesoro Público.</p>']
     if doce:
         precio = doce.get("precio_medio")
