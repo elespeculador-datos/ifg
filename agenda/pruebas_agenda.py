@@ -333,6 +333,17 @@ def prueba_entorno():
     del os.environ["ESPEC_DATOS_BASE"]
     importlib.reload(agenda)
     ok(agenda.PAGES.startswith("https://elespeculador-datos.github.io/ifg/"), "sin variable, GitHub Pages")
+    # User-Agent (02/12/2026): el BLS da 403 a cualquier UA con la dirección de GitHub, aunque lleve el correo de contacto
+    ua = agenda.CABECERAS["User-Agent"]
+    ok("github" not in ua.lower() and "+https://elespeculador.com" in ua and "contacto" not in ua,
+       f"sin ESPEC_CONTACTO: UA con la web y sin GitHub ({ua})")
+    os.environ["ESPEC_CONTACTO"] = "datos@ejemplo.invalid"
+    importlib.reload(agenda)
+    ua = agenda.CABECERAS["User-Agent"]
+    ok("github" not in ua.lower() and ua.endswith("(+https://elespeculador.com; contacto: datos@ejemplo.invalid)"),
+       f"con ESPEC_CONTACTO: web y correo, sin GitHub ({ua})")
+    del os.environ["ESPEC_CONTACTO"]
+    importlib.reload(agenda)
 
 
 if __name__ == "__main__":
