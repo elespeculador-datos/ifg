@@ -48,7 +48,7 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 CONTRATO = "1.0"          # cambia solo si cambian los campos que lee la ficha de la web
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/empresas/"
 WEB = "https://elespeculador.com"
@@ -318,9 +318,14 @@ def leer_cnmv(raiz: Path, hoy: date) -> tuple[dict, dict]:
     # Dividendos anunciados dentro de los resultados (empresas de la lista cerrada de cnmv/dividendo_en_resultados.csv,
     # Inditex, Logista y Naturgy): un dividendo por pago, con el enlace a la nota de resultados que lo anuncia; un dividendo
     # propuesto sin fecha (Logista, complementario) sale sin fechas, con su importe.
+    # Desde la 1.2.2 (03/12/2026, aviso de Tecnología): un pago anterior a la ventana no entra aunque la nota sea de la ventana.
+    # Las notas anuales repasan pagos del ejercicio anterior (Naturgy, IP 3095: 0,60 € del 09/04/2025; Logista, OIR 38742:
+    # 0,56 € del 28/08/2025). Cuenta la fecha de pago o, si no la hay, la ex; sin fechas (propuesto) sigue entrando.
     if (carpeta / "dividendos_resultados.csv").exists():
         for d in _csv(carpeta / "dividendos_resultados.csv"):
             if not d.get("isin") or not (desde <= d.get("fecha_comunicado", "") <= hoy.isoformat()):
+                continue
+            if (d.get("fecha_pago") or d.get("fecha_ex") or desde) < desde:
                 continue
             e = por_isin.setdefault(d["isin"], {"registro": [], "dividendos": [], "recompra": None, "completos": []})
             completa = d.get("extraccion") == "completa"
