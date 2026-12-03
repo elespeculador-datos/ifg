@@ -57,14 +57,17 @@ def _buscar(nombre, desde, hasta):
              f"&fechaDesde={desde}&fechaHasta={hasta}")
         print("  elegida:", elegida[0], file=sys.stderr)
         _, t = get(u)
-    todas = entradas(t); n = 1
-    while True:
-        n += 1
-        if len(todas) < 10 * (n - 1): break
+    todas = entradas(t)
+    # la paginación empieza en 0 o en 1 según la dirección: se sigue mientras aparezcan registros nuevos
+    for n in range(1, 40):
+        if len(todas) < 10:
+            break
         _, t2 = get(u + f"&page={n}")
-        e2 = entradas(t2)
-        if not e2 or e2[0]["nreg"] in {e["nreg"] for e in todas}: break
-        todas += e2
+        vistos = {e["nreg"] for e in todas}
+        nuevas = [e for e in entradas(t2) if e["nreg"] not in vistos]
+        if not nuevas and n > 1:
+            break
+        todas += nuevas
     return u, todas
 def texto_doc(etq, e):
     d = BASE + etq + "/"
