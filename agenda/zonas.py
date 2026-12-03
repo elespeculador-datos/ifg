@@ -59,33 +59,42 @@ FUENTES = {
     "census": {"nombre": "Oficina del Censo de EE. UU.", "url": "https://www.census.gov/economic-indicators/calendar-listview.html", "licencia": "Dominio público (obra federal, 17 U.S.C. § 105)"},
     "mof": {"nombre": "Ministerio de Hacienda de Japón", "url": "https://www.mof.go.jp/english/policy/jgbs/auction/calendar/index.htm", "licencia": "Public Data License 1.0"},
     "stat_jp": {"nombre": "Oficina de Estadística de Japón", "url": "https://www.stat.go.jp/english/data/cpi/1582.htm", "licencia": "Public Data License 1.0"},
+    "bde": {"nombre": "Banco de España", "url": "https://www.bde.es/webbe/es/estadisticas/calendario/calendario-difusion-estadisticas.html",
+            "licencia": "Términos de uso del Banco de España (uso libre citando la fuente, sin alterar los datos)"},
+    "dol": {"nombre": "Departamento de Trabajo de EE. UU.", "url": "https://oui.doleta.gov/unemploy/claims_arch.asp",
+            "licencia": "Dominio público (obra federal, 17 U.S.C. § 105)"},
 }
 
 ZONAS = {
-    "es": {"mercado": "España", "pais": "España", "fuentes": ["ine", "tesoro"],
+    "es": {"mercado": "España", "pais": "España", "fuentes": ["ine", "tesoro", "bde"],
            "nota": "Fechas oficiales de publicación: INE (elaboración propia con datos extraídos del sitio web del INE: "
-                   "www.ine.es) y Tesoro Público. Horas de Madrid; las subastas del Tesoro no tienen hora publicada. "
-                   "La selección de citas y su lectura son propias."},
+                   "www.ine.es), Tesoro Público y Banco de España (elaboración propia con datos extraídos del sitio web del "
+                   "Banco de España: www.bde.es). Horas de Madrid; las subastas del Tesoro y las estadísticas del Banco de "
+                   "España no tienen hora publicada. La selección de citas y su lectura son propias."},
     "eu": {"mercado": "Zona euro", "pais": "Zona euro", "fuentes": ["eurostat", "bce"],
            "nota": "Fechas oficiales de publicación: Eurostat (calendario de difusión) y BCE (calendario del Consejo de "
                    "Gobierno). Horas de Madrid; «habitual» es la hora a la que cada organismo publica de ordinario, que "
                    "no figura en su calendario. La selección de citas y su lectura son propias."},
-    "us": {"mercado": "EE. UU.", "pais": "Estados Unidos", "fuentes": ["fed", "bls", "bea", "census"],
+    "us": {"mercado": "EE. UU.", "pais": "Estados Unidos", "fuentes": ["fed", "bls", "bea", "census", "dol"],
            "nota": "Fechas oficiales de publicación: Reserva Federal (calendario del FOMC), Oficina de Estadísticas Laborales "
-                   "(BLS), Oficina de Análisis Económico (BEA) y Oficina del Censo de EE. UU. Horas de Madrid, convertidas desde "
-                   "la de Washington; la del FOMC es la habitual. La selección de citas y su lectura son propias."},
+                   "(BLS), Oficina de Análisis Económico (BEA), Oficina del Censo y Departamento de Trabajo de EE. UU. "
+                   "(peticiones semanales de subsidio: cada jueves a las 8:30 de Washington, salvo los cambios que anuncia). "
+                   "Horas de Madrid, convertidas desde la de Washington; la del FOMC es la habitual. La selección de citas y su "
+                   "lectura son propias."},
     "jp": {"mercado": "Japón", "pais": "Japón", "fuentes": ["mof", "stat_jp"],
            "nota": "Elaboración propia a partir de los calendarios del Ministerio de Hacienda de Japón (subastas de deuda) y de "
                    "la Oficina de Estadística de Japón (IPC), con la Public Data License 1.0. Fechas de Tokio; esos calendarios "
                    "no dan la hora. La selección de citas y su lectura son propias."},
     # Compuesta: las citas de sus partes, con el mercado y el país de cada parte. Mismas reglas de ventana y tope:
     # con tres zonas suele haber más de MAX_CITAS, así que salen primero las de impacto bajo y luego las medias más lejanas.
-    "global": {"partes": ["es", "eu", "us"], "fuentes": ["ine", "tesoro", "eurostat", "bce", "fed", "bls", "bea", "census"],
+    "global": {"partes": ["es", "eu", "us"],
+               "fuentes": ["ine", "tesoro", "bde", "eurostat", "bce", "fed", "bls", "bea", "census", "dol"],
                "nota": "Fechas oficiales de publicación: INE (elaboración propia con datos extraídos del sitio web del INE: "
-                       "www.ine.es), Tesoro Público, Eurostat, BCE, Reserva Federal, Oficina de Estadísticas Laborales (BLS), "
-                       "Oficina de Análisis Económico (BEA) y Oficina del Censo de EE. UU. Horas de Madrid; «habitual» es la hora "
-                       "a la que el organismo publica de ordinario y las subastas del Tesoro no tienen hora publicada. "
-                       "La selección de citas y su lectura son propias."},
+                       "www.ine.es), Tesoro Público, Banco de España (elaboración propia con datos extraídos de www.bde.es), "
+                       "Eurostat, BCE, Reserva Federal, Oficina de Estadísticas Laborales (BLS), Oficina de Análisis Económico "
+                       "(BEA), Oficina del Censo y Departamento de Trabajo de EE. UU. Horas de Madrid; «habitual» es la hora a la "
+                       "que el organismo publica de ordinario; las subastas del Tesoro y las estadísticas del Banco de España no "
+                       "tienen hora publicada. La selección de citas y su lectura son propias."},
 }
 
 
@@ -143,6 +152,12 @@ REGLAS = [
     ("mof", "años", ("Deuda pública", "bajo", "Subasta de deuda del Estado japonés.")),
     ("stat_jp", "ipc de tokio", ("Inflación", "medio", "Primer dato de precios del mes en Japón: el IPC de Tokio.")),
     ("stat_jp", "ipc de japón", ("Inflación", "alto", "Índice de precios al consumo nacional.")),
+    ("bde", "avance mensual", ("Finanzas públicas", "bajo", "Avance mensual de la deuda de las Administraciones Públicas.")),
+    ("bde", "deuda pública", ("Finanzas públicas", "medio", "Deuda de las Administraciones Públicas según el Protocolo de Déficit Excesivo.")),
+    ("bde", "euríbor", ("Tipos de interés", "medio", "Euríbor medio del mes y demás índices oficiales de referencia de las hipotecas.")),
+    ("bde", "posición de inversión", ("Sector exterior", "bajo", "Balanza de pagos del trimestre y posición de inversión internacional de España.")),
+    ("bde", "balanza de pagos", ("Sector exterior", "bajo", "Saldo de las operaciones de España con el resto del mundo.")),
+    ("dol", "peticiones semanales", ("Empleo", "medio", "Peticiones iniciales de subsidio por desempleo: el dato semanal del mercado laboral.")),
 ]
 AVISOS: list[str] = []
 
@@ -508,8 +523,114 @@ def leer_stat_ipc(html: str, desde: date, hasta: date) -> list[dict]:
     return out
 
 
+# --------------------------------------------------------------------------- Banco de España (zona es)
+URL_BDE = "https://www.bde.es/webbe/es/estadisticas/compartido/calendario/ics/calendario-bde.ics"
+URL_BDE_CALENDARIO = "https://www.bde.es/webbe/es/estadisticas/calendario/calendario-difusion-estadisticas.html"
+# Estadística (SUMMARY exacto, en minúsculas) -> texto del evento. Exacto para no coger las variantes
+# («... por sectores de contrapartida, monedas y plazos»). El resto del calendario no entra.
+BDE_SEGUIDAS = {
+    "deuda de las administraciones públicas según el protocolo de déficit excesivo (pde)": "deuda pública (PDE)",
+    "deuda de las administraciones públicas según el protocolo de déficit excesivo (pde) (avance mensual)":
+        "deuda pública (PDE), avance mensual",
+    "tipos de interés legales y otros tipos de referencia del mercado hipotecario": "Euríbor y tipos oficiales de referencia hipotecaria",
+    "balanza de pagos (datos mensuales)": "balanza de pagos",
+    "balanza de pagos y posición de inversión internacional (datos trimestrales)": "balanza de pagos y posición de inversión internacional",
+}
+
+
+def _periodo_bde(texto: str) -> str:
+    """«10/2026» -> «de octubre de 2026»; «3TR2026» -> «del tercer trimestre de 2026»."""
+    m = re.fullmatch(r"\s*(\d{1,2})/(\d{4})\s*", texto or "")
+    if m and 1 <= int(m.group(1)) <= 12:
+        return f"de {MESES_ES[int(m.group(1)) - 1]} de {m.group(2)}"
+    m = re.fullmatch(r"\s*([1-4])TR(\d{4})\s*", texto or "", re.I)
+    if m:
+        return f"del {['primer', 'segundo', 'tercer', 'cuarto'][int(m.group(1)) - 1]} trimestre de {m.group(2)}"
+    return ""
+
+
+def leer_bde(texto: str, desde: date, hasta: date) -> list[dict]:
+    """Calendario completo de difusión de estadísticas del Banco de España (iCalendar). Solo la fecha: el calendario
+    oficial en PDF no da hora y el iCalendar pone las 10:15 a todas las estadísticas, así que no se publica hora."""
+    if "BEGIN:VCALENDAR" not in texto:
+        raise agenda.DatosRaros("Banco de España: la respuesta no es un iCalendar")
+    eventos = agenda._ics_eventos(texto)
+    if not eventos:
+        raise agenda.DatosRaros("Banco de España: el iCalendar no tiene eventos")
+    out = []
+    for ev in eventos:
+        resumen = re.sub(r"\s+", " ", ev.get("SUMMARY", "")).strip()
+        nombre = BDE_SEGUIDAS.get(resumen.lower())
+        m = re.match(r"(\d{4})(\d{2})(\d{2})", ev.get("DTSTART", "").strip())
+        if not nombre or not m:
+            continue
+        fecha = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        if not desde <= fecha <= hasta:
+            continue
+        obs = re.search(r"publicada\s*</strong>\s*:\s*([^<]+)", ev.get("DESCRIPTION", ""))
+        periodo = _periodo_bde(obs.group(1)) if obs else ""
+        out.append(agenda.evento(fecha.isoformat(), "bde", f"Banco de España: {nombre} {periodo}".rstrip(), 2, URL_BDE_CALENDARIO,
+                                 original=f"{resumen} ({obs.group(1).strip()})" if obs else resumen))
+    return out
+
+
+# --------------------------------------------------------------------------- Departamento de Trabajo (zona us)
+URL_DOL = "https://oui.doleta.gov/unemploy/claims_arch.asp"
+MESES_EN_LARGOS = {m: i + 1 for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august",
+                                                     "september", "october", "november", "december"])}
+
+
+def festivos_federales(anio: int) -> set[date]:
+    """Festivos federales de EE. UU. que pueden caer en jueves, con su día observado (sábado -> viernes, domingo -> lunes)."""
+    fijos = [date(anio, 1, 1), date(anio, 6, 19), date(anio, 7, 4), date(anio, 11, 11), date(anio, 12, 25)]
+    out = set()
+    for d in fijos:
+        out.add(d - timedelta(days=1) if d.weekday() == 5 else d + timedelta(days=1) if d.weekday() == 6 else d)
+    noviembre = date(anio, 11, 1)
+    out.add(noviembre + timedelta(days=(3 - noviembre.weekday()) % 7 + 21))      # Acción de Gracias: cuarto jueves
+    return out
+
+
+def leer_dol(html: str, desde: date, hasta: date) -> list[dict]:
+    """Peticiones semanales de subsidio por desempleo. El Departamento de Trabajo las publica cada jueves a las 8:30
+    (Washington) y lista en esta página las semanas en que cambia el día. Un jueves festivo sin cambio anunciado no
+    se publica: se avisa y no se inventa la fecha."""
+    if not re.search(r"Release\s+Date", html, re.I):
+        raise agenda.DatosRaros("Departamento de Trabajo: la página no tiene la tabla «Release Date»")
+    cambios = {}
+    for dia, mes, d, a, h, mi, ampm in re.findall(
+            r"<td[^>]*>\s*(Monday|Tuesday|Wednesday|Thursday|Friday),\s*([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})\s*</td>\s*"
+            r"<td[^>]*>\s*(\d{1,2}):(\d{2})\s*([AP]M)", html, re.I):
+        if mes.lower() not in MESES_EN_LARGOS:
+            raise agenda.DatosRaros(f"Departamento de Trabajo: mes desconocido «{mes}»")
+        f = date(int(a), MESES_EN_LARGOS[mes.lower()], int(d))
+        hora = int(h) % 12 + (12 if ampm.upper() == "PM" else 0)
+        cambios[f.isocalendar()[:2]] = (f, hora, int(mi))
+    out = []
+    jueves = desde - timedelta(days=7) + timedelta(days=(3 - desde.weekday()) % 7)
+    while jueves <= hasta + timedelta(days=7):
+        semana = jueves.isocalendar()[:2]
+        if semana in cambios:
+            fecha, hora, minuto = cambios[semana]
+        elif jueves in festivos_federales(jueves.year):
+            AVISOS.append(f"zonas: el {jueves.isoformat()} es festivo federal y el Departamento de Trabajo no ha anunciado otra fecha; "
+                          "esa semana no sale")
+            jueves += timedelta(days=7)
+            continue
+        else:
+            fecha, hora, minuto = jueves, 8, 30
+        t = datetime(fecha.year, fecha.month, fecha.day, hora, minuto, tzinfo=NUEVA_YORK).astimezone(MADRID)
+        if desde <= t.date() <= hasta:
+            sabado = fecha - timedelta(days=(fecha.weekday() - 5) % 7 or 7)
+            out.append(agenda.evento(t.date().isoformat(), "dol", "Departamento de Trabajo: peticiones semanales de subsidio por desempleo",
+                                     2, URL_DOL, hora=t.strftime("%H:%M"), detalle=f"semana al {sabado.day} de {MESES_ES[sabado.month - 1]}",
+                                     original=f"Unemployment Insurance Weekly Claims ({fecha.isoformat()})"))
+        jueves += timedelta(days=7)
+    return out
+
+
 def leer_externas(salida: Path, hoy: date, local: Path | None = None) -> tuple[list[dict], dict]:
-    """Lee las fuentes propias de las zonas (EE. UU. y Japón) con memoria. Devuelve (citas, estados)."""
+    """Lee las fuentes propias de las zonas (EE. UU., Japón y el Banco de España) con memoria. Devuelve (citas, estados)."""
     desde, hasta = hoy, hoy + timedelta(days=56)
 
     def _local(*nombres: str):
@@ -543,6 +664,8 @@ def leer_externas(salida: Path, hoy: date, local: Path | None = None) -> tuple[l
         ("census", leer_census, _local("census.html") if local else _varias([URL_CENSUS_ANIO.format(anio=hoy.year), URL_CENSUS_ACTUAL])),
         ("mof", leer_mof, _local("mof.htm") if local else _varias([URL_MOF_MES.format(aamm=m) for m in meses])),
         ("stat_jp", leer_stat_ipc, _local("stat_ipc.htm") if local else _varias([URL_STAT_IPC])),
+        ("bde", leer_bde, _local("bde.ics") if local else _varias([URL_BDE])),
+        ("dol", leer_dol, _local("dol.html") if local else _varias([URL_DOL])),
     ]
     citas, estados = [], {}
     previos = len(agenda.AVISOS)
