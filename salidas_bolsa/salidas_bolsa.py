@@ -4,6 +4,8 @@ Sustituye a la versión de la #48, cuya lista salía del registro de ofertas pú
 Fuentes, con licencia verificada:
   - CNMV, informes anuales 2000-2025: qué empresas salieron a bolsa con oferta cada año, tipo e importe de la oferta,
     fecha de registro, y fecha y motivo de las exclusiones (aviso legal de la CNMV, verificado el 02/11/2026).
+  - CNMV, registro de folletos de admisión y hechos relevantes: la primera sesión que FIRDS no tiene (fecha de registro
+    de la admisión de las acciones) y las exclusiones que no están en los informes anuales. Misma licencia.
   - ESMA, FIRDS (registers.esma.europa.eu): si la acción sigue admitida en la Bolsa de Madrid (XMAD), su fecha de inicio
     de negociación y las acciones nuevas que aparecen en XMAD (aviso legal de los registros de ESMA, verificado el
     02/12/2026: reproducción autorizada citando la fuente; si se transforma, decirlo; sin logotipo ni respaldo de ESMA).
@@ -40,7 +42,7 @@ from pathlib import Path
 
 import requests
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 AQUI = Path(__file__).resolve().parent
 REGISTRO = AQUI / "registro.csv"
 DESCARTES = AQUI / "descartes.csv"
@@ -323,8 +325,8 @@ def fragmento(filas: list[dict], res: dict, marca: str, fecha_pub: str, consulta
 <tbody>
 {chr(10).join(filas_html)}
 </tbody></table></div>
-<p class="sb-nota">Solo cuentan las salidas al mercado principal con oferta pública de venta (OPV), de suscripción (OPS) o las dos; no las incorporaciones sin oferta (listings), las de BME Growth ni las cuotas participativas. El importe es el efectivo de la oferta que da la CNMV en su informe anual: según el caso incluye o no el green shoe y, en las ofertas internacionales, puede ser solo el tramo registrado en España; «—» indica que la CNMV no lo desglosa por empresa. La primera sesión es la fecha de inicio de negociación en la Bolsa de Madrid que registra FIRDS; «—», que falta confirmarla. El motivo de exclusión es el que da la CNMV.</p>
-<p class="has-small-font-size">Fuentes: CNMV, informes anuales sobre los mercados de valores 2000-2025 (anexos de ofertas públicas y de sociedades excluidas de cotización); {firds_txt}. Elaboración: El Especulador; la información de los registros de ESMA se ha transformado y ESMA no respalda esta publicación. Datos actualizados el {_f(fecha_pub)}. Contenido informativo; no es una recomendación de inversión.</p>
+<p class="sb-nota">Solo cuentan las salidas al mercado principal con oferta pública de venta (OPV), de suscripción (OPS) o las dos; no las incorporaciones sin oferta (listings), las de BME Growth ni las cuotas participativas. El importe es el efectivo de la oferta que da la CNMV en su informe anual: según el caso incluye o no el green shoe y, en las ofertas internacionales, puede ser solo el tramo registrado en España; «—» indica que la CNMV no lo desglosa por empresa. La primera sesión es la fecha de inicio de negociación en la Bolsa de Madrid que registra FIRDS o, si FIRDS no la tiene, la fecha en que la CNMV registró la admisión de las acciones, que de 2002 a 2018 coincide con la de FIRDS en las 13 salidas que tienen las dos; «—», que falta confirmarla. El motivo de exclusión es el que da la CNMV.</p>
+<p class="has-small-font-size">Fuentes: CNMV, informes anuales sobre los mercados de valores 2000-2025 (anexos de ofertas públicas y de sociedades excluidas de cotización), registro de folletos de admisión y hechos relevantes; {firds_txt}. Elaboración: El Especulador; la información de los registros de ESMA se ha transformado y ESMA no respalda esta publicación. Datos actualizados el {_f(fecha_pub)}. Contenido informativo; no es una recomendación de inversión.</p>
 </div>
 <!-- salidas_bolsa:fin -->"""
 
