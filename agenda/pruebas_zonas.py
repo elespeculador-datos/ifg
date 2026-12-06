@@ -74,7 +74,8 @@ def prueba_zonas_con_la_agenda():
     ok(len(en_21) < zonas.MIN_CITAS and es["hasta"] > (HOY + timedelta(days=zonas.DIAS_VENTANA - 1)).isoformat()
        and (len(es["citas"]) >= zonas.MIN_CITAS or es["hasta"] == (HOY + timedelta(days=zonas.DIAS_MAXIMO - 1)).isoformat()),
        f"es: con pocas citas en 21 días la ventana se alarga por semanas: {len(en_21)} en 21 días, {len(es['citas'])} hasta {es['hasta']}")
-    ok([f["id"] for f in es["fuentes"]] == ["ine", "tesoro"] and all(f["estado"] == "leida" for f in es["fuentes"]), f"es: fuentes leídas: {es['fuentes']}")
+    ok([f["id"] for f in es["fuentes"]] == ["ine", "tesoro", "bde"] and all(f["estado"] == "leida" for f in es["fuentes"][:2]),
+       f"es: INE y Tesoro leídos (el Banco de España se lee aparte): {es['fuentes']}")
     for clave, doc in (("es", es), ("eu", eu)):
         try:
             zonas.validar(doc, clave)
@@ -252,12 +253,109 @@ def prueba_lectores_externos():
             ok(False, f"{clave}: no valida: {e}")
 
 
+# Formato real del iCalendar del Banco de España (calendario-bde.ics, leído el 03/12/2026): CRLF, TZID=Europe/Madrid,
+# todas a las 10:15 y el periodo en «Última observación publicada».
+def _ev_bde(fecha, resumen, obs, frec="Mensual"):
+    desc = f"<strong>{resumen}</strong><br><strong>Última observación publicada</strong>: {obs}<br><strong>Frecuencia</strong>: {frec}<br>https://www.bde.es/x"
+    return ("BEGIN:VEVENT\r\nDTSTAMP:20261106T022457Z\r\nUID:1-1-4039@bde.es\r\n"
+            f"DTSTART;TZID=Europe/Madrid:{fecha}T101500\r\nDTEND;TZID=Europe/Madrid:{fecha}T101500\r\n"
+            f"SUMMARY:{resumen}\r\nDESCRIPTION:{desc}\r\nX-ALT-DESC;FMTTYPE=text/html:{desc}\r\nEND:VEVENT\r\n")
+
+
+BDE_ICS = ("BEGIN:VCALENDAR\r\nPRODID:-//Banco de España//Calendario de Publicaciones\r\nVERSION:2.0\r\nX-WR-TIMEZONE:Europe/Madrid\r\n"
+           + _ev_bde("20261201", "Tipos de cambio mensuales", "11/2026")
+           + _ev_bde("20261201", "Indicadores de liquidez y financiación de sociedades no financieras y hogares e ISFLSH", "10/2026")
+           + _ev_bde("20261215", "Deuda de las Administraciones Públicas según el Protocolo de Déficit Excesivo (PDE)", "3TR2026", "Trimestral")
+           + _ev_bde("20261215", "Deuda de las Administraciones Públicas según el Protocolo de Déficit Excesivo (PDE) por sectores de contrapartida, monedas y plazos", "3TR2026", "Trimestral")
+           + _ev_bde("20261217", "Tipos de interés legales y otros tipos de referencia del mercado hipotecario", "11/2026")
+           + _ev_bde("20261218", "Deuda de las Administraciones Públicas según el Protocolo de Déficit Excesivo (PDE) (Avance mensual)", "10/2026")
+           + _ev_bde("20261223", "Balanza de Pagos y Posición de Inversión Internacional (Datos trimestrales)", "3TR2026", "Trimestral")
+           + _ev_bde("20261230", "Balanza de pagos (Datos mensuales)", "10/2026")
+           + _ev_bde("20270217", "Balanza de pagos (Datos mensuales)", "12/2026")
+           + "END:VCALENDAR\r\n")
+
+# Formato real de la página de cambios de día del Departamento de Trabajo (claims_arch.asp, leída el 03/12/2026).
+DOL_HTML = ("<p>The following is a list of dates when the weekly news release will be published on a day other than Thursday:</p>"
+            "<table><tr><th>Release Date</th><th>Release Time</th></tr>"
+            "<tr><td>Wednesday, November 25, 2026</td><td>8:30 AM EST</td></tr>"
+            "<tr><td>Wednesday, November 10, 2027</td><td>8:30 AM EST</td></tr>"
+            "<tr><td>Wednesday, November 24, 2027</td><td>8:30 AM EST</td></tr></table>")
+
+
+def prueba_bde_y_dol():
+    zonas.AVISOS.clear()
+    desde, hasta = date(2026, 11, 16), date(2027, 3, 31)
+    bde = zonas.leer_bde(BDE_ICS, desde, hasta)
+    ok([(e["fecha"], e["titulo"]) for e in bde] == [
+        ("2026-12-15", "Banco de España: deuda pública (PDE) del tercer trimestre de 2026"),
+        ("2026-12-17", "Banco de España: Euríbor y tipos oficiales de referencia hipotecaria de noviembre de 2026"),
+        ("2026-12-18", "Banco de España: deuda pública (PDE), avance mensual de octubre de 2026"),
+        ("2026-12-23", "Banco de España: balanza de pagos y posición de inversión internacional del tercer trimestre de 2026"),
+        ("2026-12-30", "Banco de España: balanza de pagos de octubre de 2026"),
+        ("2027-02-17", "Banco de España: balanza de pagos de diciembre de 2026")],
+       f"Banco de España: solo las estadísticas elegidas, sin variantes, con su periodo: {[(e['fecha'], e['titulo']) for e in bde]}")
+    ok(all(e["hora"] is None for e in bde), "Banco de España: sin hora (el calendario oficial no la da)")
+    ok(zonas._periodo_bde("3TR2026") == "del tercer trimestre de 2026" and zonas._periodo_bde("1/2027") == "de enero de 2027"
+       and zonas._periodo_bde("raro") == "", "Banco de España: periodos mensual y trimestral")
+    try:
+        zonas.leer_bde("<html>mantenimiento</html>", desde, hasta)
+        ok(False, "Banco de España: acepta una respuesta que no es un iCalendar")
+    except agenda.DatosRaros:
+        ok(True, "")
+
+    dol = zonas.leer_dol(DOL_HTML, date(2026, 11, 16), date(2026, 12, 31))
+    ok([(e["fecha"], e["hora"]) for e in dol] == [("2026-11-19", "14:30"), ("2026-11-25", "14:30"), ("2026-12-03", "14:30"),
+                                                ("2026-12-10", "14:30"), ("2026-12-17", "14:30"), ("2026-12-24", "14:30"),
+                                                ("2026-12-31", "14:30")],
+       f"Departamento de Trabajo: cada jueves a las 14:30 de Madrid y el miércoles de Acción de Gracias: {[(e['fecha'], e['hora']) for e in dol]}")
+    ok(dol[1]["detalle"] == "semana al 21 de noviembre" and dol[2]["detalle"] == "semana al 28 de noviembre",
+       f"Departamento de Trabajo: semana que termina el sábado anterior: {[e['detalle'] for e in dol[:3]]}")
+    marzo = zonas.leer_dol(DOL_HTML, date(2027, 3, 8), date(2027, 3, 31))
+    ok([(e["fecha"], e["hora"]) for e in marzo] == [("2027-03-11", "14:30"), ("2027-03-18", "13:30"), ("2027-03-25", "13:30")],
+       f"Departamento de Trabajo: 13:30 entre el cambio de hora de EE. UU. y el de España: {[(e['fecha'], e['hora']) for e in marzo]}")
+    vet = zonas.leer_dol(DOL_HTML, date(2027, 11, 8), date(2027, 11, 14))
+    ok([e["fecha"] for e in vet] == ["2027-11-10"], f"Departamento de Trabajo: Día de los Veteranos en jueves, publica el miércoles: {[e['fecha'] for e in vet]}")
+    zonas.AVISOS.clear()
+    sin = zonas.leer_dol("<table><tr><th>Release Date</th><th>Release Time</th></tr></table>", date(2026, 11, 23), date(2026, 11, 29))
+    ok(sin == [] and any("festivo federal" in a for a in zonas.AVISOS),
+       "Departamento de Trabajo: jueves festivo sin cambio anunciado: no sale y se avisa")
+    ok({date(2026, 11, 26), date(2026, 12, 25), date(2026, 7, 3), date(2026, 1, 1)} <= zonas.festivos_federales(2026),
+       "festivos federales de 2026 (con el 4 de julio observado el viernes 3)")
+    try:
+        zonas.leer_dol("<html>Access Denied</html>", date(2026, 11, 16), date(2026, 12, 31))
+        ok(False, "Departamento de Trabajo: acepta una página sin la tabla")
+    except agenda.DatosRaros:
+        ok(True, "")
+
+    zonas.AVISOS.clear()
+    res, _ = resultado_agenda(Path(tempfile.mkdtemp()))
+    todo = res["todas"] + bde + zonas.leer_dol(DOL_HTML, HOY, HOY + timedelta(days=56))
+    est = {**res["fuentes"], "bde": {"estado": "leída", "consultado": "2026-11-25"}, "dol": {"estado": "leída", "consultado": "2026-11-25"}}
+    es = zonas.construir("es", todo, est, HOY, AHORA)
+    us = zonas.construir("us", todo, est, HOY, AHORA)
+    pde = [c for c in es["citas"] if c["fuente"]["id"] == "bde" and c["evento"].startswith("Deuda pública (PDE) del")]
+    ok(pde and pde[0]["mercado"] == "España" and pde[0]["hora_tipo"] == "sin_hora" and pde[0]["impacto"] == "medio"
+       and pde[0]["categoria"] == "Finanzas públicas", f"es: deuda pública del Banco de España, sin hora, impacto medio: {pde}")
+    paro = [c for c in us["citas"] if c["fuente"]["id"] == "dol"]
+    ok(paro and all(c["impacto"] == "medio" and c["categoria"] == "Empleo" and c["hora_tipo"] == "oficial" for c in paro)
+       and len({c["id"] for c in paro}) == len(paro), f"us: peticiones semanales, una por semana, impacto medio: {[c['id'] for c in paro]}")
+    ok(not [a for a in zonas.AVISOS if "sin regla" in a], f"todas las citas del Banco de España y del Departamento de Trabajo tienen regla: {zonas.AVISOS}")
+    ok("Banco de España" in es["nota_fuentes"] and "Departamento de Trabajo" in us["nota_fuentes"], "notas de fuentes con los organismos nuevos")
+    for clave, doc in (("es", es), ("us", us)):
+        try:
+            zonas.validar(doc, clave)
+            ok(True, "")
+        except AssertionError as e:
+            ok(False, f"{clave}: no valida: {e}")
+
+
 def prueba_pasada_completa():
     """agenda.py de punta a punta con --local: escribe las zonas y deja la agenda igual que sin ellas."""
     raiz = Path(tempfile.mkdtemp())
     loc = pa.carpeta_local(raiz)
     pa.tesoro_csvs(raiz)
-    for nombre, texto in (("bls.ics", BLS_ICS), ("bea.ics", BEA_ICS), ("census.html", CENSUS_HTML), ("mof.htm", MOF_HTML), ("stat_ipc.htm", STAT_HTML)):
+    for nombre, texto in (("bls.ics", BLS_ICS), ("bea.ics", BEA_ICS), ("census.html", CENSUS_HTML), ("mof.htm", MOF_HTML), ("stat_ipc.htm", STAT_HTML),
+                          ("bde.ics", BDE_ICS), ("dol.html", DOL_HTML)):
         (loc / nombre).write_text(texto, encoding="utf-8")
     script = Path(__file__).resolve().parent / "agenda.py"
     cmd = [sys.executable, str(script), "--salida", str(raiz / "agenda"), "--local", str(loc), "--fecha", HOY.isoformat(), "--tesoro", str(raiz)]
@@ -280,7 +378,7 @@ def prueba_global():
     est = {**res["fuentes"], **{n: {"estado": "leída", "consultado": "2026-11-25"} for n in ("bls", "bea", "census", "mof", "stat_jp")}}
     g = zonas.construir("global", todo, est, HOY, AHORA)
     simples = {z: zonas.construir(z, todo, est, HOY, AHORA) for z in ("es", "eu", "us")}
-    ok([f["id"] for f in g["fuentes"]] == ["ine", "tesoro", "eurostat", "bce", "fed", "bls", "bea", "census"], f"global: fuentes de es, eu y us: {[f['id'] for f in g['fuentes']]}")
+    ok([f["id"] for f in g["fuentes"]] == ["ine", "tesoro", "bde", "eurostat", "bce", "fed", "bls", "bea", "census", "dol"], f"global: fuentes de es, eu y us: {[f['id'] for f in g['fuentes']]}")
     ids = {c["fuente"]["id"] for c in g["citas"]}
     ok(not ids & {"mof", "stat_jp"}, "global: sin Japón")
     ok({"ine", "eurostat"} <= ids and ids & {"bls", "bea", "census", "fed"}, f"global: mezcla las tres zonas: {sorted(ids)}")
@@ -315,6 +413,7 @@ if __name__ == "__main__":
     prueba_publicar()
     prueba_lectores_externos()
     prueba_global()
+    prueba_bde_y_dol()
     prueba_pasada_completa()
     if FALLOS:
         print(f"{len(FALLOS)} de {N} comprobaciones fallan.")
