@@ -8,7 +8,7 @@ import os
 import shutil
 import sys
 import tempfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -376,6 +376,28 @@ with tempfile.TemporaryDirectory() as d:
     ok(f6[vacia]["fuentes"]["registro_oficial"]["estado"] == "anterior" and f6[vacia]["fuentes"]["dividendos"]["estado"] == "anterior"
        and f6[REP]["fuentes"]["dividendos"]["estado"] == "anterior" and f6[REP]["dividendos"] == por[REP]["dividendos"],
        "Sin salida de la CNMV: se conserva el último dato bueno también en las empresas sin dividendos")
+
+# Un pago anterior a la ventana que repasa una nota de resultados de la ventana no entra (1.2.2; aviso de Tecnología del
+# 03/12/2026: la ficha de Naturgy traía los 0,60 € pagados el 09/04/2025, IP 3095, con la ventana desde el 03/12/2025)
+with tempfile.TemporaryDirectory() as d:
+    raiz = Path(d)
+    fuentes(raiz)
+    borde = (HOY - timedelta(days=empresas.DIAS_REGISTRO)).isoformat()
+    cab = "canal,nreg,pago,fecha_comunicado,isin,empresa,concepto,importe_bruto,moneda,fecha_ex,fecha_registro,fecha_pago,extraccion,dividendo_anunciado,enlace,lector\n"
+    filas = (f"IP,3095,1,2026-02-18,{ITX},Inditex,final,0.6,EUR,,,2025-04-09,parcial,0.6,https://cnmv/ip/3095,x\n"
+             f"IP,3095,2,2026-02-18,{ITX},Inditex,a cuenta,0.5,EUR,2025-11-17,2025-11-18,{borde},completa,0.5,https://cnmv/ip/3095,x\n"
+             f"IP,3096,1,2026-02-18,{ITX},Inditex,final,0.4,EUR,2025-06-01,,,parcial,0.4,https://cnmv/ip/3096,x\n")
+    propuesto = f"IP,3097,1,2026-07-22,{ITX},Inditex,complementario,1.59,EUR,,,,anunciado: pago previsto en 2027,1.59,https://cnmv/ip/3097,x\n"
+    escribe(raiz, "cnmv/datos/dividendos_resultados.csv", cab + filas + propuesto)
+    por = {x["isin"]: x for x in empresas.generar(raiz, HOY)}
+    it = [(x["nreg"], x["importe"], x["fecha_pago"]) for x in por[ITX]["dividendos"]]
+    ok(it == [("3097", 1.59, None), ("3095", 0.5, borde)],
+       "Nota de la ventana: fuera los pagos anteriores a la ventana (por la fecha de pago o, sin ella, por la ex); "
+       f"dentro el pago del primer día de la ventana aunque su ex sea anterior, y el propuesto sin fechas ({it})")
+    escribe(raiz, "cnmv/datos/dividendos_resultados.csv", cab + filas)
+    por = {x["isin"]: x for x in empresas.generar(raiz, HOY)}
+    ok(len(por[ITX]["dividendos"]) == 1 and por[ITX]["fuentes"]["dividendos"]["estado"] == "ok",
+       f"Los pagos que quedan fuera no cuentan para el estado: el único leído entero da «ok» ({por[ITX]['fuentes']['dividendos']})")
 
 # Control con pandas del estado de dividendos: mismo resultado que agrupar a mano
 import pandas as pd  # noqa: E402
