@@ -8,7 +8,7 @@
 
 | Fuente | Qué da | Licencia |
 |---|---|---|
-| CNMV, informes anuales sobre los mercados de valores 2000-2025 | Las salidas con oferta de cada año: tipo, importe y fecha de registro (anexos de ofertas públicas y anexo I.2). Fecha y motivo de las exclusiones (anexo de sociedades excluidas). | Verificada el 02/11/2026 (aviso legal de la CNMV): reutilización citando la fuente. |
+| CNMV, informes anuales sobre los mercados de valores 2000-2025 | Las salidas con oferta de cada año: tipo, importe (o, si no lo desglosa, los totales con los que cuadra el cálculo propio) y fecha de registro (anexos de ofertas públicas y anexo I.2). Fecha y motivo de las exclusiones (anexo de sociedades excluidas). | Verificada el 02/11/2026 (aviso legal de la CNMV): reutilización citando la fuente. |
 | CNMV, registro de folletos de admisión, hechos relevantes y otra información relevante | Las salidas de 2026, que aún no tienen informe anual (TSK y Digi). La primera sesión que FIRDS no tiene: fecha en que la CNMV registró la admisión de las acciones (`trabajo/cnmv_admisiones.csv`). Las tres exclusiones que no están en los informes anuales (Iberia, Iberdrola Renovables y Riofisa). | La misma. |
 | ESMA, FIRDS | Si la acción sigue admitida en XMAD, su fecha de inicio de negociación y las acciones nuevas que aparecen en XMAD. | Verificada el 02/12/2026 (aviso legal de los registros de ESMA). Reproducción autorizada citando la fuente. Si se transforma, hay que decirlo. Sin logotipo ni apariencia de respaldo de ESMA. |
 
@@ -51,6 +51,10 @@ No hay precios ni cotizaciones. La versión anterior (#48, rama `salidas-borrado
    - Prisa e Iberia: el informe anual da el alta el día anterior al registro de la admisión (27/06/2000 frente a 28/06/2000; 02/04/2001 frente a 03/04/2001).
    - Enel Green Power: la CNMV registró la admisión el 03/11/2010 y el hecho relevante de fijación del precio la preveía para el 04/11/2010.
 2. **Importes.**
-   - Sin importe por empresa en la CNMV: 2004 (Fadesa, Telecinco y Cintra), 2010 (Amadeus y Enel Green Power), 2024 (Puig y Cox) y la parte de venta de Digi. Se pueden calcular con los hechos relevantes de cada oferta (acciones colocadas por precio); falta decidir si se publican como cálculo propio.
+   - Sin importe por empresa en la CNMV. Desde la 1.2.0 (07/12), cinco van como cálculo propio, con asterisco en la tabla y el detalle en `importe_nota`. Son acciones colocadas por su precio, con los comunicados de la oferta registrados en la CNMV, y cuadran con los totales anuales de la CNMV:
+     - Telecinco, 865,9 M€;
+     - Amadeus, 1.444,4 M€, y Enel Green Power, 71,4 M€ (tramo español). Juntas dan los 605,7 M€ de OPV de 2010;
+     - Puig, 2.744,5 M€, y Cox, 176,9 M€. Juntas dan los 1.559,5 M€ de OPS de 2024.
+   - Siguen con «—» Fadesa y Cintra (2004): los comunicados están escaneados y no hay total de la CNMV con el que cuadrarlos. También falta la parte de venta de Digi.
    - 13 importes difieren en 1 M€ o más de los de la #48 (ver `trabajo/cnmv_salidas_trabajo.csv`). La página publica el de la CNMV y explica qué recoge.
 3. **Permiso expreso de Federico** para publicar.

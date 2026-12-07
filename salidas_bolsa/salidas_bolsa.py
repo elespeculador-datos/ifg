@@ -42,7 +42,7 @@ from pathlib import Path
 
 import requests
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 AQUI = Path(__file__).resolve().parent
 REGISTRO = AQUI / "registro.csv"
 DESCARTES = AQUI / "descartes.csv"
@@ -110,6 +110,8 @@ def leer_registro(texto: str, hoy: date) -> list[dict]:
                 raise DatosRaros(f"{e}: importe «{f['importe_meur']}» no es un número") from None
             if not 0 < imp < 50000:
                 raise DatosRaros(f"{e}: importe {imp} M€ fuera de rango")
+        if f["importe_nota"].startswith("Cálculo propio") and (not f["importe_meur"] or "CNMV" not in f["importe_nota"]):
+            raise DatosRaros(f"{e}: cálculo propio sin importe o sin documento de la CNMV")
         if not f["fuente_oferta"].startswith("CNMV"):
             raise DatosRaros(f"{e}: la oferta no cita a la CNMV como fuente")
         _fecha(f["fecha_registro_cnmv"], "fecha de registro", e)
@@ -303,7 +305,7 @@ def fragmento(filas: list[dict], res: dict, marca: str, fecha_pub: str, consulta
             hoy = f'Excluida el {_f(f["fecha_exclusion"])} ({e(motivo_corto(f["motivo_exclusion"]))})'
         else:
             hoy = "Excluida (fecha por confirmar)"
-        imp = _num(float(f["importe_meur"])) if f["importe_meur"] else "—"
+        imp = (_num(float(f["importe_meur"])) + ("*" if f["importe_nota"].startswith("Cálculo propio") else "")) if f["importe_meur"] else "—"
         filas_html.append(f'<tr><td>{f["anio"]}</td><td>{nombre}</td><td>{_f(f["primera_sesion"]) or "—"}</td>'
                           f'<td>{e(f["tipo"]) or "—"}</td><td class="sb-n">{imp}</td><td>{hoy}</td></tr>')
     mot = res["motivos"]
@@ -325,7 +327,7 @@ def fragmento(filas: list[dict], res: dict, marca: str, fecha_pub: str, consulta
 <tbody>
 {chr(10).join(filas_html)}
 </tbody></table></div>
-<p class="sb-nota">Solo cuentan las salidas al mercado principal con oferta pública de venta (OPV), de suscripción (OPS) o las dos; no las incorporaciones sin oferta (listings), las de BME Growth ni las cuotas participativas. El importe es el efectivo de la oferta que da la CNMV en su informe anual: según el caso incluye o no el green shoe y, en las ofertas internacionales, puede ser solo el tramo registrado en España; «—» indica que la CNMV no lo desglosa por empresa. La primera sesión es la fecha de inicio de negociación en la Bolsa de Madrid que registra FIRDS o, si FIRDS no la tiene, la fecha en que la CNMV registró la admisión de las acciones, que de 2002 a 2018 coincide con la de FIRDS en las 13 salidas que tienen las dos; «—», que falta confirmarla. El motivo de exclusión es el que da la CNMV.</p>
+<p class="sb-nota">Solo cuentan las salidas al mercado principal con oferta pública de venta (OPV), de suscripción (OPS) o las dos; no las incorporaciones sin oferta (listings), las de BME Growth ni las cuotas participativas. El importe es el efectivo de la oferta que da la CNMV en su informe anual: según el caso incluye o no el green shoe y, en las ofertas internacionales, puede ser solo el tramo registrado en España; Cuando la CNMV no lo desglosa por empresa, el importe con asterisco es un cálculo propio con los comunicados de la oferta registrados en la CNMV (acciones colocadas por su precio, con el green shoe ejercido), que cuadra con los totales del año de la CNMV; «—», que no hay datos suficientes. La primera sesión es la fecha de inicio de negociación en la Bolsa de Madrid que registra FIRDS o, si FIRDS no la tiene, la fecha en que la CNMV registró la admisión de las acciones, que de 2002 a 2018 coincide con la de FIRDS en las 13 salidas que tienen las dos; «—», que falta confirmarla. El motivo de exclusión es el que da la CNMV.</p>
 <p class="has-small-font-size">Fuentes: CNMV, informes anuales sobre los mercados de valores 2000-2025 (anexos de ofertas públicas y de sociedades excluidas de cotización), registro de folletos de admisión y hechos relevantes; {firds_txt}. Elaboración: El Especulador; la información de los registros de ESMA se ha transformado y ESMA no respalda esta publicación. Datos actualizados el {_f(fecha_pub)}. Contenido informativo; no es una recomendación de inversión.</p>
 </div>
 <!-- salidas_bolsa:fin -->"""
