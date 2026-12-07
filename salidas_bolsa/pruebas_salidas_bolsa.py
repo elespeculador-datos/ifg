@@ -14,6 +14,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import sys
 import tempfile
 from datetime import date
@@ -90,7 +91,31 @@ ok(res_real["anios_sin_salidas"] == [2003, 2008, 2009, 2012, 2013, 2019, 2023], 
 ok(res_real["anios_max"] == [2006, 2007] and res_real["maximo"] == 10, "años con más salidas")
 ok(all(f["fuente_oferta"].startswith("CNMV") for f in real), "alguna oferta sin fuente de la CNMV")
 ok(all(not f["primera_sesion"] or f["fuente_primera_sesion"] for f in real), "primera sesión sin fuente")
-ok(sum(1 for f in real if f["primera_sesion"]) >= 48, "menos de 48 primeras sesiones con fuente")
+ok(sum(1 for f in real if f["primera_sesion"]) >= 67, "menos de 67 primeras sesiones con fuente")
+# control de la primera sesión: registro de folletos de admisión de la CNMV frente a FIRDS (pandas)
+adm = pd.read_csv(AQUI / "trabajo" / "cnmv_admisiones.csv", dtype=str).fillna("")
+ctl = adm[adm["uso"] == "control"]
+ctl18 = ctl[ctl["fecha_admision_cnmv"] <= "2018-12-31"]
+ok(len(ctl18) == 13 and (ctl18["fecha_admision_cnmv"] == ctl18["primera_sesion_firds"]).all(),
+   "de 2002 a 2018, registro de admisión y FIRDS no coinciden en las 13 salidas con las dos fechas")
+ctl26 = ctl[ctl["fecha_admision_cnmv"] > "2018-12-31"]
+ok(len(ctl26) == 2 and ((pd.to_datetime(ctl26["primera_sesion_firds"]) - pd.to_datetime(ctl26["fecha_admision_cnmv"])).dt.days == 1).all(),
+   "en 2026 la CNMV registra la admisión la víspera de la primera sesión (TSK y Digi)")
+alta = adm[adm["alta_informe_anual"] != ""]
+ok(len(alta) == 7 and (alta["alta_informe_anual"] == alta["fecha_admision_cnmv"]).sum() == 5,
+   "«Alta» de los informes anuales 2000-2002: coincide en 5 de 7 (no en Prisa ni Iberia)")
+por_emp = {f["empresa"]: f for f in real}
+usadas = adm[adm["uso"] == "primera sesión"]
+ok(len(usadas) == 19 and all(por_emp[e]["primera_sesion"] == d and "registro de folletos de admisión" in por_emp[e]["fuente_primera_sesion"]
+                             for e, d in zip(usadas["empresa"], usadas["fecha_admision_cnmv"])),
+   "primera sesión distinta de la del registro de admisión o sin citarlo")
+ok({f["empresa"] for f in real if not f["primera_sesion"]} == set(adm[adm["uso"] == "por confirmar"]["empresa"]),
+   "las primeras sesiones por confirmar no son Prisa, Iberia y Enel Green Power")
+ok(all(f["fecha_exclusion"] for f in real if f["estado"] == "excluida") and res_real["excluidas_sin_motivo"] == 0,
+   "alguna excluida sin fecha o sin motivo")
+frag_real = sb.fragmento(real, res_real, sb.huella(real), "2026-12-03", "2026-12-03", False)
+ok("fecha por confirmar" not in frag_real, "el fragmento real tiene exclusiones sin fecha")
+ok(len(re.findall(r"<tr><td>\d{4}</td><td>(?:(?!</td>).)*</td><td>—</td>", frag_real)) == 3, "filas sin primera sesión en el fragmento")
 ok(not any("bolsamadrid" in json.dumps(f).lower() or "bmerv" in json.dumps(f).lower() for f in real),
    "el registro cita a BME como fuente")
 desc = sb.leer_descartes((AQUI / "descartes.csv").read_text(encoding="utf-8"))
