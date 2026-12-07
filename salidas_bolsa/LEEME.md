@@ -51,8 +51,8 @@ No hay precios ni cotizaciones. La versión anterior (#48, rama `salidas-borrado
    - Prisa e Iberia: el informe anual da el alta el día anterior al registro de la admisión (27/06/2000 frente a 28/06/2000; 02/04/2001 frente a 03/04/2001).
    - Enel Green Power: la CNMV registró la admisión el 03/11/2010 y el hecho relevante de fijación del precio la preveía para el 04/11/2010.
 2. **Importes.**
-   - Sin importe por empresa en la CNMV. Desde la 1.2.0 (07/12), cinco van como cálculo propio, con asterisco en la tabla y el detalle en `importe_nota`. Son acciones colocadas por su precio, con los comunicados de la oferta registrados en la CNMV, y cuadran con los totales anuales de la CNMV:
-     - Telecinco, 865,9 M€;
+   - Sin importe por empresa en la CNMV. Desde la 1.2.0 (07/12), cinco van como cálculo propio, con asterisco en la tabla y el detalle en `importe_nota`. Son acciones colocadas por su precio, con los comunicados de la oferta registrados en la CNMV. Cuatro cuadran con los totales anuales de la CNMV; Telecinco no se puede cuadrar, porque el total de 2004 incluye a Fadesa y Cintra:
+     - Telecinco, 865,9 M€ (74.185.584 acciones y el green shoe entero, 11.127.837, a 10,15 €);
      - Amadeus, 1.444,4 M€, y Enel Green Power, 71,4 M€ (tramo español). Juntas dan los 605,7 M€ de OPV de 2010;
      - Puig, 2.744,5 M€, y Cox, 176,9 M€. Juntas dan los 1.559,5 M€ de OPS de 2024.
    - Siguen con «—» Fadesa y Cintra (2004): los comunicados están escaneados y no hay total de la CNMV con el que cuadrarlos. También falta la parte de venta de Digi.
