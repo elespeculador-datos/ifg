@@ -17,6 +17,7 @@ Para los puntos 1-3 se usa el Stoxx 600 como factor y denominador, porque sí
 está en los datos locales: así se ejercita la neutralización de beta de
 verdad en vez de saltársela.
 """
+import os
 import sys
 
 import numpy as np
@@ -35,7 +36,28 @@ def ok(cond, msg):
         fallos.append(msg)
 
 
-p = pd.read_csv(f"{BASE}/datos/precios.csv", index_col=0, parse_dates=True)
+# datos/precios.csv NO ESTÁ EN EL REPOSITORIO desde el cambio P1 (los precios
+# en bruto de Yahoo dejaron de publicarse: redistribuían datos de terceros).
+# Es un caché local que cada ejecución regenera, así que existe en el servidor
+# y no en un clon recién hecho. Sin esta comprobación, la prueba moría con un
+# FileNotFoundError que no decía nada del motivo.
+#
+# Se sale con éxito en vez de con fallo porque aquí no hay nada roto: faltan
+# los datos de entrada. Un rojo en esa situación acaba enseñando a la gente a
+# ignorar los rojos, que es peor que no tener la prueba.
+RUTA_PRECIOS = f"{BASE}/datos/precios.csv"
+if not os.path.exists(RUTA_PRECIOS):
+    print(__doc__)
+    print("SIN EJECUTAR: falta datos/precios.csv, que ya no se versiona.\n"
+          "  Es el caché local de precios. Para ejecutar esta prueba, hazlo\n"
+          "  donde exista (el servidor) o genéralo antes con:\n"
+          "      python3 -c \"import config, fuentes; \\\n"
+          "          fuentes.descargar_precios(config.TICKERS, config.INICIO,\n"
+          "                                    usar_cache=False)\"\n"
+          "  Las demás pruebas del índice no lo necesitan.")
+    sys.exit(0)
+
+p = pd.read_csv(RUTA_PRECIOS, index_col=0, parse_dates=True)
 g = pd.read_csv(f"{BASE}/datos/gpr.csv", index_col=0, parse_dates=True)["gpr"]
 pr = pd.read_csv(f"{BASE}/datos/prima.csv", index_col=0, parse_dates=True).iloc[:, 0]
 
