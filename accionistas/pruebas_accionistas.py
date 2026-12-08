@@ -257,6 +257,20 @@ def prueba_extremo_a_extremo():
     ok(j["empresas"][1].get("pendientes_revision") == 1 and "NUEVO FONDO" not in json.dumps(j), "titular nuevo: no se publica, se cuenta")
 
 
+def prueba_auditor():
+    import auditar_copias as a
+    js = json.dumps(d.solo_juridicas(datos_simulados()), ensure_ascii=False)
+    ok(a.contar("ultima.json", js) == 0, "auditor: salida filtrada limpia")
+    ok(a.contar("ultima.json", json.dumps(datos_simulados(), ensure_ascii=False)) == 3, "auditor: salida vieja con tres personas")
+    ok(a.contar("x.csv", "empresa,accionista\nACS,PEREZ GOMEZ, LUIS\nACS,BLACKROCK INC.\n") == 1, "auditor: CSV mal entrecomillado también cuenta")
+    ok(a.contar("x.csv", 'empresa,accionista\nACS,"PEREZ GOMEZ, LUIS"\nACS,BLACKROCK INC.\n') == 1, "auditor: CSV")
+    ok(a.contar("f.html", "<td>REAL MARTIN , ANA</td><td>BLACKROCK INC.</td><td>4,5 %</td>") == 1, "auditor: HTML")
+    log = ("::warning::ACS: PEREZ GOMEZ, LUIS sin fecha de registro\n::warning::ACS: BLACKROCK INC. sin fecha de registro\n"
+           "::error::Inditex: A + B no cuadra con el total en REAL MARTIN , ANA\n"
+           "::warning::ACS: una participación de persona física sin fecha de registro")
+    ok(a.contar("accionistas-2026-11-20.log", log) == 2, "auditor: registros")
+
+
 if __name__ == "__main__":
     prueba_clasificador()
     prueba_lista_revisados()
@@ -265,6 +279,7 @@ if __name__ == "__main__":
     prueba_retencion()
     prueba_barrera()
     prueba_extremo_a_extremo()
+    prueba_auditor()
     if FALLOS:
         print(f"{len(FALLOS)} de {N} comprobaciones fallan.")
         sys.exit(1)

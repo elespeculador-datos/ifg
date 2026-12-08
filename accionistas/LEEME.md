@@ -5,7 +5,7 @@ Los accionistas significativos de cada empresa del IBEX 35, tal y como figuran e
 - Script: `accionistas/duenos.py --salida $ESPEC_DATOS_DIR/accionistas` (servidor smpro-datos-1, `servidor/ejecutar.sh accionistas`, 06:45 de martes a sábado; ver `DESPLIEGUE.md`).
 - Salida (https://datos.elespeculador.com/accionistas/): `fragmento-wp.html` (entre `<!-- accionistas:inicio HUELLA -->` y `<!-- accionistas:fin -->`, con el marcado Dataset), `index.html`, `datos/accionistas.csv`, `datos/ultima.json`. La huella de la primera línea solo cambia si cambian los datos (incluida la cuenta de participaciones excluidas): el escenario de Make solo escribe cuando hay datos nuevos.
 - Página de WordPress: /accionistas-ibex-35/ (8632, publicada el 24/11/2026; retirada el 21/10/2026 por los datos de personas físicas).
-- Comprobaciones sin red: `python accionistas/pruebas_accionistas.py` (111: clasificador con nombres reales de entidades y nombres **inventados** de personas, lista de revisados, filtro, avisos y errores sin nombres, retención, barrera, huella, escritura y pasada completa con `main`). Flujo `accionistas-validacion` (a mano): pasa el colector sobre la última consulta real del servidor sin volver a consultar a la CNMV; su registro es público y solo da recuentos.
+- Comprobaciones sin red: `python accionistas/pruebas_accionistas.py` (117: clasificador con nombres reales de entidades y nombres **inventados** de personas, lista de revisados, filtro, avisos y errores sin nombres, retención, barrera, huella, escritura , pasada completa con `main` y el auditor de copias). Flujo `accionistas-validacion` (a mano): pasa el colector sobre la última consulta real del servidor sin volver a consultar a la CNMV; su registro es público y solo da recuentos.
 
 ## Regla: en las tablas de accionistas no se publican personas físicas (Legal, 08/12/2026)
 
@@ -29,3 +29,5 @@ Notas:
 - La CNMV no tiene enlaces fijos por NIF: cada vez se busca la entidad por nombre (formulario ASP.NET), se elige si hay varias y se sigue el enlace de un solo uso de la ficha. Si cambia el nombre de una empresa en la CNMV, hay que tocar `EMPRESAS`.
 - Ferrovial (Países Bajos) y ArcelorMittal (Luxemburgo) no se toman de la CNMV: sus accionistas comunican al supervisor de su país.
 - Condiciones de la CNMV (nota legal verificada el 02/11/2026): reproducción fiel, sin alterar; se permiten cálculos; si entra en un producto de pago, decir al comprador que es gratis en cnmv.es. Los nombres de las entidades se reproducen como los publica la CNMV.
+
+Auditor de copias (`accionistas/auditar_copias.py`): recorre carpetas, ficheros y tar y da, por fichero, cuántos nombres de personas físicas lleva, sin imprimir ninguno. Sirve para limpiar copias antiguas en el servidor (respaldos, instalación anterior y registros anteriores al 08/12/2026). Código 1 si encuentra algo.
