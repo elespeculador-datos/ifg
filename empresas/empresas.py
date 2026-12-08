@@ -48,7 +48,7 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-VERSION = "1.2.2"
+VERSION = "1.3.0"
 CONTRATO = "1.0"          # cambia solo si cambian los campos que lee la ficha de la web
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/empresas/"
 WEB = "https://elespeculador.com"
@@ -295,13 +295,22 @@ def leer_cnmv(raiz: Path, hoy: date) -> tuple[dict, dict]:
         if not r.get("isin"):
             continue
         titulos[(r.get("canal", ""), r.get("nreg", ""))] = r.get("texto", "") or r.get("categoria", "")
-        e = por_isin.setdefault(r["isin"], {"registro": [], "dividendos": [], "recompra": None, "completos": []})
+        e = por_isin.setdefault(r["isin"], {"registro": [], "dividendos": [], "recompra": None, "completos": [], "previos": []})
         c = {"fecha": _dia(r["fecha"]), "tipo": (r.get("etiqueta", "") + (" " + r["periodo"] if r.get("periodo") else "")).strip(),
              "caja": r.get("caja", ""), "titulo": r.get("texto", "") or r.get("categoria", ""), "fuente": "CNMV",
              "enlace": r.get("enlace", ""), "nreg": r.get("nreg", ""), "canal": r.get("canal", ""), "grupo": r.get("grupo", "")}
         if c["caja"] == "recompras" and (e["recompra"] is None or c["fecha"] > e["recompra"]["fecha"]):
             e["recompra"] = c
-        if c["fecha"] < desde or c["fecha"] > hoy.isoformat():
+        if c["fecha"] > hoy.isoformat():
+            continue
+        if c["fecha"] < desde:
+            # 1.3.0: un comunicado anterior a la ventana cuyo pago cae dentro (Enagás, comunicado el 17/11/2025 y pagado el
+            # 23/12/2025) no es un anuncio de doce meses, pero sí un pago de doce meses: solo cuenta en `pagos_12m`.
+            d = leidos.get((c["canal"], c["nreg"]), {}) if c["caja"] == "dividendos" else {}
+            if (d.get("fecha_pago") or d.get("fecha_ex") or "") >= desde:
+                e["previos"].append({"fecha_comunicado": c["fecha"], "tipo": r.get("etiqueta", ""), "importe": _num(d.get("importe_bruto")),
+                                     "moneda": d.get("moneda") or None, "fecha_ex": d.get("fecha_ex") or None,
+                                     "fecha_pago": d.get("fecha_pago") or None, "enlace": c["enlace"], "nreg": c["nreg"]})
             continue
         e["registro"].append(c)
         if c["caja"] == "dividendos":
@@ -323,11 +332,16 @@ def leer_cnmv(raiz: Path, hoy: date) -> tuple[dict, dict]:
     # 0,56 € del 28/08/2025). Cuenta la fecha de pago o, si no la hay, la ex; sin fechas (propuesto) sigue entrando.
     if (carpeta / "dividendos_resultados.csv").exists():
         for d in _csv(carpeta / "dividendos_resultados.csv"):
-            if not d.get("isin") or not (desde <= d.get("fecha_comunicado", "") <= hoy.isoformat()):
+            if not d.get("isin") or d.get("fecha_comunicado", "") > hoy.isoformat():
                 continue
             if (d.get("fecha_pago") or d.get("fecha_ex") or desde) < desde:
                 continue
-            e = por_isin.setdefault(d["isin"], {"registro": [], "dividendos": [], "recompra": None, "completos": []})
+            e = por_isin.setdefault(d["isin"], {"registro": [], "dividendos": [], "recompra": None, "completos": [], "previos": []})
+            if d.get("fecha_comunicado", "") < desde:   # nota anterior a la ventana con un pago dentro: solo en `pagos_12m`
+                e["previos"].append({"fecha_comunicado": d["fecha_comunicado"], "tipo": "Dividendo", "importe": _num(d.get("importe_bruto")),
+                                     "moneda": d.get("moneda") or None, "fecha_ex": d.get("fecha_ex") or None,
+                                     "fecha_pago": d.get("fecha_pago") or None, "enlace": d.get("enlace", ""), "nreg": d.get("nreg", "")})
+                continue
             completa = d.get("extraccion") == "completa"
             que = f"dividendo {d['concepto']} anunciado en los resultados" if d.get("concepto") else "anunciado en los resultados"
             e["dividendos"].append({"fecha_comunicado": d["fecha_comunicado"], "tipo": "Dividendo",
@@ -478,6 +492,61 @@ def _mismo_importe(a, b) -> bool:
     return a is None or b is None or abs(a - b) <= 0.05 * max(a, b)
 
 
+# Pagos con fecha (1.3.0, 08/12/2026; aviso de Tecnología: Logista contaba como pago el complementario de 1,59 € propuesto,
+# pendiente de la junta y sin fechas). La lista `dividendos` sigue siendo la de los anuncios comunicados a la CNMV en doce
+# meses, sin quitar ninguno; cada uno lleva `estado_pago`, y aparte van los pagos de doce meses y el próximo dividendo:
+#   «pagado»     su fecha (la de pago o, si falta, la ex) es igual o anterior a hoy;
+#   «previsto»   su fecha es posterior a hoy;
+#   «propuesto»  anunciado en los resultados, pendiente de la junta, sin fechas;
+#   «sin_fecha»  sin fecha leída: comunicado sin leer, política de dividendos, pasos de un flexible o anuncio previo.
+PROPUESTO = "propuesto, pendiente de la junta"
+
+
+def estado_pago(x: dict, hoy: date) -> str:
+    f = x.get("fecha_pago") or x.get("fecha_ex")
+    if f:
+        return "pagado" if f <= hoy.isoformat() else "previsto"
+    return "propuesto" if PROPUESTO in (x.get("lectura") or "") else "sin_fecha"
+
+
+CAMPOS_PAGO = ("fecha", "fecha_ex", "fecha_pago", "importe", "moneda", "tipo", "fecha_comunicado", "nreg", "enlace")
+
+
+def pagos_12m(dividendos: list[dict], hoy: date) -> dict:
+    """Pagos de los últimos doce meses: solo los que tienen fecha (la de pago o, si falta, la ex), igual o anterior a hoy y
+    dentro de la ventana. Un mismo pago comunicado dos veces (misma fecha e importe a menos de un 5 %, o sin importe en uno)
+    cuenta una vez, con los datos del comunicado más reciente que tenga importe."""
+    desde = (hoy - timedelta(days=DIAS_REGISTRO)).isoformat()
+    pagos: dict = {}
+    for x in sorted(dividendos, key=lambda d: (d["fecha_comunicado"], int(d["nreg"] or 0))):
+        f = x.get("fecha_pago") or x.get("fecha_ex")
+        if not f or not (desde <= f <= hoy.isoformat()):
+            continue
+        clave = next((k for k in pagos if k[0] == f and _mismo_importe(pagos[k].get("importe"), x.get("importe"))), (f, len(pagos)))
+        if clave not in pagos or x.get("importe") or not pagos[clave].get("importe"):
+            pagos[clave] = x
+    lista = sorted(({"fecha": k[0], **{c: v.get(c) for c in CAMPOS_PAGO if c != "fecha"}} for k, v in pagos.items()),
+                   key=lambda p: (p["fecha"], p["fecha_comunicado"]), reverse=True)
+    return {"n": len(lista), "pagos": lista}
+
+
+def proximo_dividendo(dividendos: list[dict], hoy: date) -> dict | None:
+    """El dividendo previsto más cercano (fecha de pago o, si falta, la ex, posterior a hoy); si no hay ninguno, el
+    propuesto más reciente, sin fechas. None si no hay ninguno de los dos."""
+    previstos = [x for x in dividendos if estado_pago(x, hoy) == "previsto"]
+    if previstos:
+        x = min(previstos, key=lambda d: (d.get("fecha_pago") or d.get("fecha_ex"), -bool(d.get("importe")),
+                                          "~" + d["fecha_comunicado"]))
+        f = x.get("fecha_pago") or x.get("fecha_ex")
+    else:
+        propuestos = [x for x in dividendos if estado_pago(x, hoy) == "propuesto"]
+        if not propuestos:
+            return None
+        x, f = max(propuestos, key=lambda d: (d["fecha_comunicado"], int(d["nreg"] or 0))), None
+    return {"fecha": f, **{c: x.get(c) for c in CAMPOS_PAGO if c != "fecha"}, "estado_pago": estado_pago(x, hoy),
+            "lectura": x.get("lectura")}
+
+
 def _importe_es(v: float) -> str:
     """Importe por acción tal como lo da el comunicado, sin redondear (5,74867096) ni ceros de más (0,2)."""
     return f"{v:.8f}".rstrip("0").rstrip(".").replace(".", ",")
@@ -552,7 +621,17 @@ def ficha(emp: dict, fuentes: dict, estados: dict, hoy: date, previa: dict | Non
     for b, est in por_bloque.items():
         if est["estado"] == "ausente":
             est["estado"] = "vacio"
+    # 1.3.0: estado de cada pago, pagos de doce meses y próximo dividendo, calculados con la fecha de hoy también sobre el
+    # último dato bueno
+    divs = [{k: v for k, v in x.items() if k != "estado_pago"} for x in (cuerpo["dividendos"] or [])]
+    cuerpo["dividendos"] = [{**x, "estado_pago": estado_pago(x, hoy)} for x in divs]
+    # los pagos de comunicados anteriores a la ventana; con el último dato bueno, los pagos que ya tenía la ficha anterior
+    previos = (cn or {}).get("previos", []) if estados["cnmv"]["estado"] != "ausente" else ((previa or {}).get("pagos_12m") or {}).get("pagos", [])
+    cuerpo["pagos_12m"] = pagos_12m(divs + list(previos), hoy)
+    cuerpo["proximo_dividendo"] = proximo_dividendo(divs, hoy)
     cuerpo["huella"] = huella_de(cuerpo)
+    # la ventana de los pagos va fuera de la huella, como el «desde» del registro oficial: cambia cada día
+    por_bloque["dividendos"]["pagos_desde"] = (hoy - timedelta(days=DIAS_REGISTRO)).isoformat()
     cuerpo["version"] = VERSION
     cuerpo["actualizado"] = hoy.isoformat()
     cuerpo["fuentes"] = por_bloque
@@ -585,6 +664,8 @@ def cifras(f: dict) -> dict[str, str]:
         for k in ("importe", "fecha_ex", "fecha_pago"):
             if x.get(k) is not None:
                 out[f"dividendos[{x['nreg']}].{k}"] = str(x[k])
+    if f.get("pagos_12m"):
+        out["pagos_12m.n"] = str(f["pagos_12m"]["n"])
     if f.get("recompra"):
         out["recompra.en_curso"] = str(f["recompra"]["en_curso"])
     for x in f.get("cuatro_fuerzas", []):

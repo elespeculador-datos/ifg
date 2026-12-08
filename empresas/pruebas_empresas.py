@@ -136,7 +136,8 @@ with tempfile.TemporaryDirectory() as d:
 
     # Contrato 1.0 (campos que lee la ficha de la web)
     campos = {"contrato", "empresa", "isin", "ficha", "actualizado", "registro_oficial", "dividendos", "cortos", "directivos", "accionistas",
-              "recompra", "cuatro_fuerzas", "perfil", "eventos", "fuentes", "licencia", "aviso", "huella", "version"}
+              "recompra", "cuatro_fuerzas", "perfil", "eventos", "fuentes", "licencia", "aviso", "huella", "version",
+              "pagos_12m", "proximo_dividendo"}   # los dos últimos, añadidos en la 1.3.0 sin tocar los demás
     ok(set(f) == campos and f["contrato"] == "1.0", f"Contrato 1.0: exactamente los campos acordados ({sorted(set(f) ^ campos)})")
     ok(f["empresa"] == "Repsol" and f["ficha"] == "https://elespeculador.com/ibex35/repsol/", "Dirección real de la ficha: /ibex35/<ficha>/ (no /ibex-35/)")
     ok(all(x["ficha"].startswith("https://elespeculador.com/ibex35/") for x in fichas), "Las 35 fichas apuntan a /ibex35/")
@@ -409,6 +410,98 @@ casos["leido"] = casos["extraccion"].isin(["completa", "flexible: completa"])
 g = casos.groupby("empresa").apply(lambda x: "ok" if x["pago"].any() and x.loc[x["pago"], "leido"].all() else "parcial", include_groups=False)
 nuestro = {e: empresas.estado_dividendos([empresas.COMPLETO.get(v, False) for v in grupo]) for e, grupo in casos.groupby("empresa")["extraccion"]}
 ok(nuestro == g.to_dict() and empresas.estado_dividendos([]) == "vacio", f"Control con pandas del estado de dividendos ({nuestro})")
+
+# Pagos con fecha (1.3.0; aviso de Tecnología del 08/12/2026): la ficha de Logista contaba como pago el complementario de
+# 1,59 € propuesto, pendiente de la junta y sin fechas. Un pago cuenta solo con fecha (la de pago o, si falta, la ex),
+# igual o anterior a hoy y dentro de la ventana; lo propuesto o con fecha futura va a `proximo_dividendo`.
+LOG = "ES0105027009"
+with tempfile.TemporaryDirectory() as d:
+    raiz = Path(d)
+    fuentes(raiz)
+    hoy = date(2026, 12, 8)
+    cab = "canal,nreg,pago,fecha_comunicado,isin,empresa,concepto,importe_bruto,moneda,fecha_ex,fecha_registro,fecha_pago,extraccion,dividendo_anunciado,enlace,lector\n"
+    escribe(raiz, "cnmv/datos/dividendos_resultados.csv", cab +
+            f"OIR,43515,1,2026-11-06,{LOG},Logista,a cuenta,0.58,EUR,,,2026-08-27,solo pago,0.58,https://cnmv/oir/43515,x\n"
+            f"OIR,43515,2,2026-11-06,{LOG},Logista,complementario,1.59,EUR,,,,anunciado: pago previsto en el primer trimestre de 2027,1.59,https://cnmv/oir/43515,x\n"
+            f"OIR,38742,1,2026-01-29,{LOG},Logista,complementario y extraordinario,1.53,EUR,,,2026-02-26,solo pago,1.53,https://cnmv/oir/38742,x\n")
+    por = {x["isin"]: x for x in empresas.generar(raiz, hoy)}
+    lg = por[LOG]
+    ok(len(lg["dividendos"]) == 3 and [x["estado_pago"] for x in lg["dividendos"]] == ["pagado", "propuesto", "pagado"],
+       f"Logista: los tres anuncios siguen en `dividendos`, cada uno con su estado de pago ({[(x['importe'], x['estado_pago']) for x in lg['dividendos']]})")
+    ok(lg["pagos_12m"]["n"] == 2 and [(p["importe"], p["fecha"]) for p in lg["pagos_12m"]["pagos"]] == [(0.58, "2026-08-27"), (1.53, "2026-02-26")],
+       f"Logista: 2 pagos en doce meses, 0,58 € (27/08/2026) y 1,53 € (26/02/2026) ({lg['pagos_12m']})")
+    ok(lg["proximo_dividendo"]["importe"] == 1.59 and lg["proximo_dividendo"]["estado_pago"] == "propuesto" and lg["proximo_dividendo"]["fecha"] is None,
+       f"Logista: el complementario propuesto va al próximo dividendo, sin fecha ({lg['proximo_dividendo']})")
+    ok(lg["fuentes"]["dividendos"]["pagos_desde"] == "2025-12-08", "La ventana de los pagos va en las fuentes, fuera de la huella")
+    # Caso 1 de Tecnología: las dos fechas nulas
+    ok(empresas.estado_pago({"fecha_pago": None, "fecha_ex": None, "lectura": "sin leer: ver el comunicado"}, hoy) == "sin_fecha"
+       and empresas.estado_pago({"fecha_pago": None, "fecha_ex": None, "lectura": "x: " + empresas.PROPUESTO + "; pago en 2027"}, hoy) == "propuesto"
+       and empresas.pagos_12m([{"fecha_comunicado": "2026-11-06", "nreg": "1", "fecha_pago": None, "fecha_ex": None, "importe": 1.59}], hoy)["n"] == 0,
+       "Caso de Tecnología 1: con las dos fechas nulas no hay pago (propuesto o sin fecha)")
+    # Caso 2 de Tecnología: fecha de pago futura (aunque la ex ya haya pasado, como Merlin: ex 20/11, pago 10/12)
+    fut = {"fecha_comunicado": "2026-11-12", "nreg": "43636", "fecha_ex": "2026-11-20", "fecha_pago": "2026-12-10", "importe": 0.2, "lectura": "leído del comunicado"}
+    ok(empresas.estado_pago(fut, hoy) == "previsto" and empresas.pagos_12m([fut], hoy)["n"] == 0
+       and empresas.proximo_dividendo([fut, lg["dividendos"][1]], hoy)["fecha"] == "2026-12-10",
+       "Caso de Tecnología 2: fecha de pago futura → previsto, no cuenta y gana a un propuesto como próximo dividendo")
+    # Bordes: pago hoy cuenta; pago anterior a la ventana no; un mismo pago comunicado dos veces cuenta una vez
+    hoyp = {"fecha_comunicado": "2026-11-01", "nreg": "5", "fecha_ex": "2026-12-04", "fecha_pago": "2026-12-08", "importe": 0.3}
+    viejo = {"fecha_comunicado": "2026-01-10", "nreg": "6", "fecha_ex": None, "fecha_pago": "2025-12-07", "importe": 0.3}
+    dup_a = {"fecha_comunicado": "2026-03-01", "nreg": "7", "fecha_ex": "2026-04-07", "fecha_pago": "2026-04-09", "importe": 0.3321}
+    dup_b = {"fecha_comunicado": "2026-03-20", "nreg": "8", "fecha_ex": "2026-04-07", "fecha_pago": "2026-04-09", "importe": 0.3330}
+    sin = {"fecha_comunicado": "2026-02-01", "nreg": "9", "fecha_ex": None, "fecha_pago": None, "importe": 0.3321}
+    r = empresas.pagos_12m([hoyp, viejo, dup_a, dup_b, sin], hoy)
+    ok(r["n"] == 2 and [(p["fecha"], p["nreg"]) for p in r["pagos"]] == [("2026-12-08", "5"), ("2026-04-09", "8")],
+       f"Bordes: el pago de hoy cuenta, el de antes de la ventana no, el comunicado dos veces cuenta una vez y el anuncio sin fecha no ({r})")
+    # Sin fecha de pago cuenta la ex
+    ok(empresas.pagos_12m([{"fecha_comunicado": "2026-05-01", "nreg": "10", "fecha_ex": "2026-06-01", "fecha_pago": None, "importe": 1.0}], hoy)["n"] == 1,
+       "Sin fecha de pago, cuenta la ex")
+    ok(empresas.proximo_dividendo([hoyp, viejo], hoy) is None, "Sin previstos ni propuestos no hay próximo dividendo")
+    # El último dato bueno recalcula pagos y ventana con la fecha del día: el 27/02/2027 el pago del 26/02/2026 ya ha salido
+    salida = raiz / "empresas"
+    empresas.escribir(list(por.values()), hoy, salida)
+    shutil.rmtree(raiz / "cnmv")
+    f2 = {x["isin"]: x for x in empresas.generar(raiz, date(2027, 2, 27), salida)}[LOG]
+    ok(f2["fuentes"]["dividendos"]["estado"] == "anterior" and f2["pagos_12m"]["n"] == 1 and f2["pagos_12m"]["pagos"][0]["importe"] == 0.58 and f2["proximo_dividendo"]["estado_pago"] == "propuesto",
+       f"Último dato bueno: pagos y próximo dividendo se recalculan con la fecha del día ({f2['pagos_12m']['n']})")
+
+# Pagos de doce meses comunicados antes de la ventana (Enagás: comunicado el 17/11/2025, pagado el 23/12/2025; con la
+# ventana desde el 08/12/2025 el anuncio no está en `dividendos`, pero el pago sí cuenta)
+ENG = "ES0130960018"
+with tempfile.TemporaryDirectory() as d:
+    raiz = Path(d)
+    fuentes(raiz)
+    hoy = date(2026, 12, 8)
+    ibex = (raiz / "cnmv/datos/ibex35.csv").read_text(encoding="utf-8")
+    escribe(raiz, "cnmv/datos/ibex35.csv", ibex +
+            f"OIR,37749,2025-11-17T08:00:00,ENAGAS,Otra información relevante,Dividendo a cuenta,https://cnmv/oir/37749,{ENG},Enagás,enagas,dividendos,Dividendo,,g30\n"
+            f"OIR,37000,2025-06-10T08:00:00,ENAGAS,Otra información relevante,Dividendo complementario,https://cnmv/oir/37000,{ENG},Enagás,enagas,dividendos,Dividendo,,g31\n")
+    divs = (raiz / "cnmv/datos/dividendos.csv").read_text(encoding="utf-8")
+    escribe(raiz, "cnmv/datos/dividendos.csv", divs +
+            f"OIR,37749,2025-11-17,{ENG},Enagás,Dividendo,0.4,EUR,2025-12-19,2025-12-22,2025-12-23,completa,1,https://cnmv/oir/37749\n"
+            f"OIR,37000,2025-06-10,{ENG},Enagás,Dividendo,0.6,EUR,2025-07-01,2025-07-02,2025-07-03,completa,1,https://cnmv/oir/37000\n")
+    cab = "canal,nreg,pago,fecha_comunicado,isin,empresa,concepto,importe_bruto,moneda,fecha_ex,fecha_registro,fecha_pago,extraccion,dividendo_anunciado,enlace,lector\n"
+    escribe(raiz, "cnmv/datos/dividendos_resultados.csv", cab +
+            f"OIR,37500,1,2025-11-05,{LOG},Logista,a cuenta,0.56,EUR,,,2025-12-20,solo pago,0.56,https://cnmv/oir/37500,x\n")
+    por = {x["isin"]: x for x in empresas.generar(raiz, hoy)}
+    en = por[ENG]
+    ok(en["dividendos"] == [] and en["pagos_12m"]["n"] == 1 and en["pagos_12m"]["pagos"][0]["fecha"] == "2025-12-23"
+       and en["pagos_12m"]["pagos"][0]["nreg"] == "37749",
+       f"Comunicado anterior a la ventana con el pago dentro: no es un anuncio de doce meses, pero el pago cuenta ({en['pagos_12m']})")
+    ok(por[LOG]["dividendos"] == [] and por[LOG]["pagos_12m"]["n"] == 1,
+       "Nota de resultados anterior a la ventana con el pago dentro: el pago cuenta, la nota no entra en `dividendos`")
+    reg = [x["nreg"] for x in en["registro_oficial"]]
+    ok("37749" not in reg, "El registro oficial sigue siendo de doce meses")
+
+# Control con pandas de los pagos de doce meses: filtrar por fecha efectiva y quitar duplicados de fecha da lo mismo
+casos = pd.DataFrame([("2026-01-05", "2026-02-01", None, 0.5), ("2026-01-20", "2026-02-01", None, 0.5), ("2026-03-01", None, "2026-03-05", 0.2),
+                      ("2026-04-01", None, None, 0.9), ("2026-11-30", "2026-12-20", "2026-12-15", 0.4), ("2025-06-01", "2025-07-01", None, 0.1)],
+                     columns=["fecha_comunicado", "fecha_pago", "fecha_ex", "importe"])
+casos["f"] = casos["fecha_pago"].fillna(casos["fecha_ex"])
+hoy = date(2026, 12, 8)
+esperado = casos[(casos["f"].notna()) & (casos["f"] >= "2025-12-08") & (casos["f"] <= "2026-12-08")].drop_duplicates("f")["f"].nunique()
+lista = [{**r, "nreg": str(i), "fecha_pago": r["fecha_pago"] if isinstance(r["fecha_pago"], str) else None,
+          "fecha_ex": r["fecha_ex"] if isinstance(r["fecha_ex"], str) else None} for i, r in casos.drop(columns="f").iterrows()]
+ok(empresas.pagos_12m(lista, hoy)["n"] == esperado == 2, f"Control con pandas de los pagos de doce meses ({esperado})")
 
 # Utilidades
 ok(empresas._eur(30100) == "30.100 €" and empresas._eur(None) == "—" and empresas._pct(0.5) == "0,50 %" and empresas._fecha_es("2026-11-06T08:59") == "06/11/2026", "Formatos de euros, porcentajes y fechas")
