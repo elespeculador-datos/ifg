@@ -388,6 +388,42 @@ def pruebas_cola_resultados() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# --------------------------------------------------------------------------- 3. dividendos comprobados a mano
+def pruebas_comprobados() -> None:
+    """Lista cerrada cnmv/dividendos_comprobados.csv (09/12/2026): Sabadell, con su extraordinario de la venta de TSB."""
+    lista = list(csv.DictReader(dv.COMPROBADOS.open(encoding="utf-8")))
+    ok(all(r["cita"] and r["comprobado_el"] and r["enlace"].startswith("https://www.cnmv.es/") for r in lista),
+       "cada fila comprobada a mano lleva la cita del documento, el enlace a la CNMV y la fecha de la comprobación")
+    ok(all(r["extraccion"] in ("completa", "sin pago: ver comunicado") for r in lista)
+       and all((r["importe_bruto"] == "") == (r["extraccion"] != "completa") for r in lista),
+       "solo «completa» (con importe) o «sin pago»")
+    tmp = Path(tempfile.mkdtemp(prefix="pruebas_comprobados_"))
+    try:
+        datos = tmp / "cnmv" / "datos"
+        datos.mkdir(parents=True)
+        cab = "canal,nreg,fecha,emisor,categoria,texto,enlace,isin,empresa,ficha,caja,etiqueta,periodo,grupo\n"
+        (datos / "ibex35.csv").write_text(cab +
+            'IP,3083,2026-02-06T06:59:00,"BANCO DE SABADELL, S.A.",Sobre negocio,"Banco Sabadell comunica información sobre dividendos y sobre programas de recompra.",https://x/3083,ES0113860A34,Sabadell,banco-sabadell,dividendos,Dividendo,,g1\n',
+            encoding="utf-8")
+        (datos / "comunicados.csv").write_text("canal,nreg,fecha,emisor,categoria,texto,enlace\n"
+                                               'OIR,40611,2026-05-01T08:00:00,"BANCO DE SABADELL, S.A.",Sobre operaciones corporativas,"Banco Sabadell informa que ha transmitido el 100% del capital social de TSB Banking Group plc.",https://x/40611\n'
+                                               'IP,3083,2026-02-06T06:59:00,"BANCO DE SABADELL, S.A.",Sobre negocio,"x",https://x/3083\n', encoding="utf-8")
+        r = dv.actualizar(datos, limite=20, texto_de=lambda c, n, e: "Sin importes ni fechas de pago nuevas.")
+        tabla = {row["nreg"]: row for row in csv.DictReader((datos / "dividendos.csv").open(encoding="utf-8"))}
+        ok(tabla["40611"]["importe_bruto"] == "0.5" and tabla["40611"]["fecha_pago"] == "2026-05-29" and tabla["40611"]["extraccion"] == "completa"
+           and tabla["40611"]["lector"].startswith(dv.LECTOR_A_MANO),
+           f"el extraordinario de Sabadell (OIR 40611, operaciones corporativas) entra con 0,50 € y pago el 29/05/2026 ({tabla.get('40611')})")
+        ok(tabla["3083"]["extraccion"] == "sin pago: ver comunicado", "el IP 3083 de Sabadell sustituye «sin datos» por «sin pago»")
+        ok("2918" not in tabla, "el IP 2918 no está en esta carpeta: no se añade (va en la del relleno de pagos)")
+        antes = (datos / "dividendos.csv").stat().st_mtime_ns
+        dv.actualizar(datos, limite=20, texto_de=lambda c, n, e: "Sin importes.")
+        tabla2 = {row["nreg"]: row for row in csv.DictReader((datos / "dividendos.csv").open(encoding="utf-8"))}
+        ok("40611" in tabla2 and (datos / "dividendos.csv").stat().st_mtime_ns == antes,
+           "en la pasada siguiente el comprobado sigue y el fichero no se reescribe")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     pruebas_flexibles()
     pruebas_titulos()
@@ -395,6 +431,7 @@ if __name__ == "__main__":
     pruebas_resultados()
     pruebas_politica_efectivo()
     pruebas_cola_resultados()
+    pruebas_comprobados()
     if FALLOS:
         print(f"{len(FALLOS)} de {N} comprobaciones fallan.")
         sys.exit(1)

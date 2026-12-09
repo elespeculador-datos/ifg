@@ -48,7 +48,7 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 CONTRATO = "1.0"          # cambia solo si cambian los campos que lee la ficha de la web
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/empresas/"
 WEB = "https://elespeculador.com"
@@ -356,6 +356,35 @@ def leer_cnmv(raiz: Path, hoy: date, pagos: Path | None = None) -> tuple[dict, d
                                     "lectura": f"{que}: " + lectura_resultados(d.get("extraccion", "")),
                                     "fuente": "CNMV", "enlace": d.get("enlace", ""), "nreg": d.get("nreg", "")})
             e["completos"].append(completa)
+    # Dividendos comprobados a mano (cnmv/dividendos_comprobados.csv, 09/12/2026): comunicados que el colector no clasifica
+    # como dividendo (el extraordinario de Sabadell, dentro de la venta de TSB). Los que sí clasifica ya han entrado arriba,
+    # con lo comprobado a mano en su lectura.
+    vistos = {(x["nreg"]) for e in por_isin.values() for x in e["dividendos"]}
+    titulos_com = {}
+    if (carpeta / "comunicados.csv").exists():
+        titulos_com = {(r["canal"], r["nreg"]): r.get("texto", "") for r in _csv(carpeta / "comunicados.csv")}
+    for (canal, nreg), d in leidos.items():
+        if not (d.get("lector") or "").startswith("a mano") or nreg in vistos or not d.get("isin"):
+            continue
+        fc = d.get("fecha_comunicado", "")
+        e = por_isin.setdefault(d["isin"], {"registro": [], "dividendos": [], "recompra": None, "completos": [], "previos": []})
+        f = d.get("fecha_pago") or d.get("fecha_ex") or ""
+        if fc < desde:
+            if f >= desde:
+                e["previos"].append({"fecha_comunicado": fc, "tipo": d.get("tipo", "Dividendo"), "importe": _num(d.get("importe_bruto")),
+                                     "moneda": d.get("moneda") or None, "fecha_ex": d.get("fecha_ex") or None,
+                                     "fecha_pago": d.get("fecha_pago") or None, "enlace": d.get("enlace", ""), "nreg": nreg})
+            continue
+        if fc > hoy.isoformat():
+            continue
+        e["dividendos"].append({"fecha_comunicado": fc, "tipo": d.get("tipo", "Dividendo"),
+                                "titulo": titulos_com.get((canal, nreg)) or "Dividendo",
+                                "importe": _num(d.get("importe_bruto")), "moneda": d.get("moneda") or None,
+                                "fecha_ex": d.get("fecha_ex") or None, "fecha_registro": d.get("fecha_registro") or None,
+                                "fecha_pago": d.get("fecha_pago") or None,
+                                "lectura": LECTURA.get(d.get("extraccion", ""), "sin leer: ver el comunicado"),
+                                "fuente": "CNMV", "enlace": d.get("enlace", ""), "nreg": nreg})
+        e["completos"].append(COMPLETO.get(d.get("extraccion", ""), False))
     for e in por_isin.values():
         e["registro"].sort(key=lambda c: (c["fecha"], c["canal"], int(c["nreg"] or 0)), reverse=True)
         e["dividendos"].sort(key=lambda d: (d["fecha_comunicado"], int(d["nreg"] or 0), d["fecha_pago"] or ""), reverse=True)
