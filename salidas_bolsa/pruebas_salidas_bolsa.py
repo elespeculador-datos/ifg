@@ -115,6 +115,17 @@ ok(all(f["fecha_exclusion"] for f in real if f["estado"] == "excluida") and res_
    "alguna excluida sin fecha o sin motivo")
 frag_real = sb.fragmento(real, res_real, sb.huella(real), "2026-12-03", "2026-12-03", False)
 ok("fecha por confirmar" not in frag_real, "el fragmento real tiene exclusiones sin fecha")
+calc = {f["empresa"]: f["importe_meur"] for f in real if f["importe_nota"].startswith("Cálculo propio")}
+ok(calc == {"Gestevisión Telecinco": "865.9", "Amadeus IT Holding": "1444.4", "Enel Green Power": "71.4",
+            "Puig Brands": "2744.5", "Cox ABG Group (Cox)": "176.9"}, f"importes de cálculo propio ({calc})")
+ok(all(x in frag_real for x in ("865,9*", "1.444,4*", "71,4*", "2.744,5*", "176,9*")) and frag_real.count("*</td>") == 5,
+   "el fragmento marca con asterisco solo los cinco importes calculados")
+# control: los calculados cuadran con los totales anuales de la CNMV (OPV de 2010 y OPS de 2024)
+ok(round(534.372168 + 44601757 * 1.6 / 1e6, 1) == 605.7, "OPV de 2010: Amadeus más Enel Green Power")
+ok(round(51020408 * 24.5 / 1e6 + 134.53 + 17106549 * 10.23 / 1e6, 1) == 1559.5, "OPS de 2024: Puig más Cox")
+ok(round((82727280 + 36957382 + 11621906) * 11 / 1e6, 1) == 1444.4 and round((74185584 + 11127837) * 10.15 / 1e6, 1) == 865.9
+   and round((51020408 + 55510204) * 24.5 / 1e6 + 134.53, 1) == 2744.5 and round(17106549 * 10.23 / 1e6 + 1.89, 1) == 176.9,
+   "los importes del registro salen de acciones por precio")
 ok(len(re.findall(r"<tr><td>\d{4}</td><td>(?:(?!</td>).)*</td><td>—</td>", frag_real)) == 3, "filas sin primera sesión en el fragmento")
 ok(not any("bolsamadrid" in json.dumps(f).lower() or "bmerv" in json.dumps(f).lower() for f in real),
    "el registro cita a BME como fuente")
@@ -163,6 +174,8 @@ lanza(con(1, empresa="Alfa & Cía"), "empresa repetida")
 lanza(con(0, tipo="OPA"), "tipo desconocido")
 lanza(con(0, importe_meur="cien"), "importe no numérico")
 lanza(con(0, importe_meur="-5"), "importe negativo")
+lanza(con(0, importe_nota="Cálculo propio sin documento"), "cálculo propio sin documento de la CNMV")
+lanza(con(0, importe_meur="", importe_nota="Cálculo propio con la CNMV"), "cálculo propio sin importe")
 lanza(con(0, anio="1999"), "año anterior a 2000")
 lanza(con(0, anio="2027"), "año futuro")
 lanza(con(0, fuente_oferta="BME"), "oferta sin la CNMV como fuente")
