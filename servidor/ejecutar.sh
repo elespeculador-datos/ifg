@@ -57,6 +57,7 @@ echo "código: $(git rev-parse --short HEAD) ($(git log -1 --format=%cd --date=s
 case "$COLECTOR" in
   cortos)      ORDEN=("$PYTHON" cortos/rastreador.py) ;;
   cnmv)        ORDEN=("$PYTHON" cnmv/comunicados.py) ;;
+  cnmv_pagos)  ORDEN=("$PYTHON" cnmv/relleno_pagos.py) ;;   # relleno de madrugada solo para pagos (09/12/2026): escribe en la caché, nada servido
   accionistas) ORDEN=("$PYTHON" accionistas/duenos.py --salida "$ESPEC_DATOS_DIR/accionistas") ;;
   opas|dividendos|ibex) echo "ERROR  $COLECTOR lee la API de BME sin licencia: no se ejecuta (P3 del catálogo)."; estado rechazado 3; exit 3 ;;
   *)

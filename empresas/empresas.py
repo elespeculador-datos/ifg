@@ -48,7 +48,7 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 CONTRATO = "1.0"          # cambia solo si cambian los campos que lee la ficha de la web
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/empresas/"
 WEB = "https://elespeculador.com"
@@ -58,6 +58,9 @@ AQUI = Path(__file__).resolve().parent
 CUATRO_FUERZAS = AQUI / "cuatro_fuerzas.csv"
 PERFIL = AQUI / "perfil.csv"
 DIAS_EVENTOS = 30
+# Relleno de madrugada solo para pagos (cnmv/relleno_pagos.py, 09/12/2026): comunicados de dividendo anteriores al
+# histórico público, en la caché, fuera de lo servido. Solo se usan para `pagos_12m`.
+PAGOS_CNMV = Path(os.environ.get("ESPEC_CACHE_DIR", AQUI.parent / "cache")) / "cnmv" / "pagos"
 DIAS_REGISTRO = 365
 ALCANCE_REGISTRO = ("Comunicados a la CNMV de resultados, dividendos, recompras, ampliaciones y OPV, y OPA "
                     "(información privilegiada y otra información relevante), de los últimos doce meses")
@@ -272,9 +275,10 @@ def leer_accionistas(raiz: Path) -> tuple[dict, dict]:
     return por_isin, estado
 
 
-def leer_cnmv(raiz: Path, hoy: date) -> tuple[dict, dict]:
+def leer_cnmv(raiz: Path, hoy: date, pagos: Path | None = None) -> tuple[dict, dict]:
     """{isin: {registro:[...], dividendos:[...], recompra:{...}|None}}, estado. Comunicados clasificados de doce meses."""
     carpeta = raiz / "cnmv" / "datos"
+    pagos = PAGOS_CNMV if pagos is None else pagos
     if not (carpeta / "ibex35.csv").exists():
         return {}, {"estado": "ausente", "fecha": None}
     ultima = _json(carpeta / "ultima.json") if (carpeta / "ultima.json").exists() else {}
@@ -358,7 +362,44 @@ def leer_cnmv(raiz: Path, hoy: date) -> tuple[dict, dict]:
         e["estado_dividendos"] = estado_dividendos(e.pop("completos"))
     # 1.3.1: inicio real del histórico del colector (la más reciente de las dos «desde», IP y OIR), para `pagos_12m.completo`
     inicio = max((v.get("desde") or "" for v in hist.values()), default="") if hist else ""
+    # 1.3.2: el relleno de pagos sigue hacia atrás desde el primer número del histórico público; sus comunicados con un
+    # pago dentro de la ventana cuentan en `pagos_12m`, y su alcance adelanta el inicio del histórico
+    inicio = leer_pagos_previos(por_isin, desde, hoy, inicio, pagos)
     return por_isin, {"estado": "ok", "fecha": fecha, "desde": desde_hist or None, "inicio_historico": inicio or None}
+
+
+def leer_pagos_previos(por_isin: dict, desde: str, hoy: date, inicio: str, carpeta: Path) -> str:
+    """Añade a `previos` los pagos de la ventana comunicados antes del histórico público (relleno de pagos, en la caché) y
+    a `previos_sin_leer` los comunicados de dividendo de ese tramo que no se han podido leer. Devuelve el inicio del
+    histórico: el del relleno si sus dos canales llegan más atrás que el público, o el público."""
+    if not (carpeta / "estado.json").exists():
+        return inicio
+    est = _json(carpeta / "estado.json")
+    hasta = [(est.get(c) or {}).get("desde") for c in ("IP", "OIR")]
+    if inicio and all(hasta):
+        inicio = min(inicio, max(hasta))
+    vistos = {(x["nreg"], x.get("fecha_pago"), x.get("fecha_ex")) for e in por_isin.values() for x in e["previos"] + e["dividendos"]}
+    filas = []
+    if (carpeta / "dividendos.csv").exists():
+        filas += [{**d, "tipo_fila": d.get("tipo", "")} for d in _csv(carpeta / "dividendos.csv")]
+    if (carpeta / "dividendos_resultados.csv").exists():
+        filas += [{**d, "tipo_fila": "Dividendo"} for d in _csv(carpeta / "dividendos_resultados.csv")]
+    for d in filas:
+        if not d.get("isin") or d.get("fecha_comunicado", "") > hoy.isoformat():
+            continue
+        e = por_isin.setdefault(d["isin"], {"registro": [], "dividendos": [], "recompra": None, "previos": [], "estado_dividendos": "vacio"})
+        if d.get("extraccion") in ("sin documento", "sin datos"):
+            e.setdefault("previos_sin_leer", []).append({"nreg": d.get("nreg", ""), "fecha_comunicado": d.get("fecha_comunicado", ""),
+                                                         "lectura": "sin leer: ver el comunicado"})
+            continue
+        f = d.get("fecha_pago") or d.get("fecha_ex") or ""
+        clave = (d.get("nreg", ""), d.get("fecha_pago") or None, d.get("fecha_ex") or None)
+        if f >= desde and clave not in vistos:
+            vistos.add(clave)
+            e["previos"].append({"fecha_comunicado": d["fecha_comunicado"], "tipo": d["tipo_fila"], "importe": _num(d.get("importe_bruto")),
+                                 "moneda": d.get("moneda") or None, "fecha_ex": d.get("fecha_ex") or None,
+                                 "fecha_pago": d.get("fecha_pago") or None, "enlace": d.get("enlace", ""), "nreg": d.get("nreg", "")})
+    return inicio
 
 
 # Estado del bloque de dividendos de cada empresa (24/11/2026; antes era el del colector cnmv para todas):
@@ -529,7 +570,9 @@ def completo_pagos(dividendos: list[dict], hoy: date, inicio_historico: str | No
         # sin la fecha que haría falta, que cambia cada día: el motivo forma parte de la huella
         return False, (f"el histórico de comunicados empieza el {_fecha_es(inicio_historico)}: un pago de la ventana "
                        "pudo comunicarse antes" if inicio_historico else "sin histórico de comunicados")
-    sin_leer = [x["nreg"] for x in dividendos if (x.get("lectura") or "").startswith("sin leer")]
+    # un comunicado anterior a `necesita` no puede anunciar un pago de la ventana (antelación máxima): no cuenta
+    sin_leer = [x["nreg"] for x in dividendos if (x.get("lectura") or "").startswith("sin leer")
+                and (x.get("fecha_comunicado") or "9999") >= necesita]
     if sin_leer:
         return False, "anuncios sin leer en la ventana: " + ", ".join(sin_leer)
     return True, None
@@ -652,7 +695,8 @@ def ficha(emp: dict, fuentes: dict, estados: dict, hoy: date, previa: dict | Non
     # los pagos de comunicados anteriores a la ventana; con el último dato bueno, los pagos que ya tenía la ficha anterior
     previos = (cn or {}).get("previos", []) if estados["cnmv"]["estado"] != "ausente" else ((previa or {}).get("pagos_12m") or {}).get("pagos", [])
     inicio = estados["cnmv"].get("inicio_historico") if estados["cnmv"]["estado"] != "ausente" else None
-    cuerpo["pagos_12m"] = pagos_12m(divs + list(previos), hoy, inicio, anuncios=divs)
+    sin_leer_previos = (cn or {}).get("previos_sin_leer", []) if estados["cnmv"]["estado"] != "ausente" else []
+    cuerpo["pagos_12m"] = pagos_12m(divs + list(previos), hoy, inicio, anuncios=divs + list(sin_leer_previos))
     cuerpo["proximo_dividendo"] = proximo_dividendo(divs, hoy)
     cuerpo["huella"] = huella_de(cuerpo)
     # la ventana de los pagos va fuera de la huella, como el «desde» del registro oficial: cambia cada día
