@@ -518,6 +518,45 @@ with tempfile.TemporaryDirectory() as d:
        and por[REP]["pagos_12m"]["motivo"].startswith("el histórico de comunicados empieza el 10/10/2025"),
        "Con el histórico de la prueba (IP desde el 10/10/2025, OIR desde el 08/10/2025), ninguna ficha está completa")
 
+# Relleno de pagos en la caché (1.3.2; cnmv/relleno_pagos.py): los pagos de la ventana comunicados antes del histórico
+# público cuentan, y el alcance del relleno adelanta el inicio del histórico para `completo`
+TEF = "ES0178430E18"
+with tempfile.TemporaryDirectory() as d:
+    raiz = Path(d)
+    fuentes(raiz)
+    hoy = date(2026, 12, 9)          # ventana desde el 09/12/2025; hace falta histórico desde el 04/11/2024
+    cache = raiz / "cache" / "cnmv" / "pagos"
+    cache.mkdir(parents=True)
+    escribe(raiz, "cache/cnmv/pagos/estado.json", json.dumps({"IP": {"desde": "2024-11-01", "completo": True},
+                                                              "OIR": {"desde": "2024-10-20", "completo": True}}))
+    cab = "canal,nreg,fecha_comunicado,isin,empresa,tipo,importe_bruto,moneda,fecha_ex,fecha_registro,fecha_pago,extraccion,intentos,enlace,lector\n"
+    filas = (f"OIR,34001,2025-04-10,{TEF},Telefónica,Dividendo,0.15,EUR,2025-12-16,2025-12-17,2025-12-18,completa,1,https://cnmv/oir/34001,x\n"
+             f"OIR,34000,2025-04-10,{TEF},Telefónica,Dividendo,0.15,EUR,2025-06-17,2025-06-18,2025-06-19,completa,1,https://cnmv/oir/34000,x\n")
+    escribe(raiz, "cache/cnmv/pagos/dividendos.csv", cab + filas)
+    antes = empresas.PAGOS_CNMV
+    empresas.PAGOS_CNMV = cache
+    try:
+        por = {x["isin"]: x for x in empresas.generar(raiz, hoy)}
+        tf = por[TEF]
+        ok(tf["pagos_12m"]["n"] == 1 and tf["pagos_12m"]["pagos"][0]["fecha"] == "2025-12-18" and tf["dividendos"] == [],
+           f"Pago de la ventana comunicado antes del histórico público: cuenta; el de junio de 2025, fuera de la ventana, no ({tf['pagos_12m']})")
+        ok(tf["fuentes"]["registro_oficial"]["inicio_historico"] == "2024-11-01" and tf["pagos_12m"]["completo"] is True
+           and por[REP]["pagos_12m"]["completo"] is True,
+           "Con el relleno completo (IP desde el 01/11/2024, OIR desde el 20/10/2024), el inicio es el 01/11/2024 y las fichas están completas")
+        escribe(raiz, "cache/cnmv/pagos/dividendos.csv", cab + filas +
+                f"OIR,35000,2025-03-01,{TEF},Telefónica,Dividendo,,,,,,sin documento,3,https://cnmv/oir/35000,x\n"
+                f"OIR,30000,2024-06-01,{TEF},Telefónica,Dividendo,,,,,,sin documento,3,https://cnmv/oir/30000,x\n")
+        tf = {x["isin"]: x for x in empresas.generar(raiz, hoy)}[TEF]
+        ok(tf["pagos_12m"]["completo"] is False and tf["pagos_12m"]["motivo"] == "anuncios sin leer en la ventana: 35000",
+           f"Un comunicado del relleno sin leer, de menos de 400 días antes de la ventana, deja la ficha incompleta; uno más antiguo, no ({tf['pagos_12m']['motivo']})")
+        escribe(raiz, "cache/cnmv/pagos/estado.json", json.dumps({"IP": {"desde": "2025-06-01", "completo": False}, "OIR": {"desde": "2024-10-20"}}))
+        escribe(raiz, "cache/cnmv/pagos/dividendos.csv", cab + filas)
+        tf = {x["isin"]: x for x in empresas.generar(raiz, hoy)}[TEF]
+        ok(tf["pagos_12m"]["completo"] is False and tf["fuentes"]["registro_oficial"]["inicio_historico"] == "2025-06-01",
+           "Relleno a medias: el inicio es el del canal que menos ha avanzado y la ficha sigue incompleta")
+    finally:
+        empresas.PAGOS_CNMV = antes
+
 # Control con pandas de los pagos de doce meses: filtrar por fecha efectiva y quitar duplicados de fecha da lo mismo
 casos = pd.DataFrame([("2026-01-05", "2026-02-01", None, 0.5), ("2026-01-20", "2026-02-01", None, 0.5), ("2026-03-01", None, "2026-03-05", 0.2),
                       ("2026-04-01", None, None, 0.9), ("2026-11-30", "2026-12-20", "2026-12-15", 0.4), ("2025-06-01", "2025-07-01", None, 0.1)],
