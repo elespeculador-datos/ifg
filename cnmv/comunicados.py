@@ -85,7 +85,7 @@ MAX_FALLOS_ATRAS = 3
 DIAS_HUECOS = 45        # se buscan huecos de numeración desde el primer comunicado de los últimos 45 días
 MAX_RELLENO = 200       # fichas como máximo por pasada (el primer relleno del 07/11-15/11 son unas 200)
 PAUSA_RELLENO = 0.5     # segundos entre dos fichas, por cortesía con la CNMV
-DIAS_HISTORICO = 400    # hacia atrás, el histórico se completa hasta el primer comunicado anterior a hoy − 400 días
+DIAS_HISTORICO = 765    # hacia atrás, hasta el primer comunicado anterior a hoy − 765 días (365 de la ventana de las fichas + 400 de antelación de un pago; 09/12/2026)
 MAX_ATRAS = 300         # fichas como máximo por pasada en el relleno hacia atrás (unas 7.000 en total para un año)
 
 CAJAS = [  # clave (igual que el id del panel en la plantilla de la web), título, descripción del recuadro
