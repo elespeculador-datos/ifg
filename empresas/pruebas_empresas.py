@@ -492,6 +492,32 @@ with tempfile.TemporaryDirectory() as d:
     reg = [x["nreg"] for x in en["registro_oficial"]]
     ok("37749" not in reg, "El registro oficial sigue siendo de doce meses")
 
+# `pagos_12m.completo` (1.3.1; petición de Tecnología del 09/12/2026): false si un pago de la ventana pudo comunicarse
+# antes del inicio del histórico (Telefónica: junta del 10/04/2025, pago del 18/12/2025) o si queda un anuncio sin leer
+hoy = date(2026, 12, 9)
+leido = {"fecha_comunicado": "2026-03-01", "nreg": "1", "fecha_pago": "2026-04-01", "fecha_ex": None, "importe": 0.1, "lectura": "leído del comunicado"}
+sinleer = {"fecha_comunicado": "2026-02-06", "nreg": "3083", "fecha_pago": None, "fecha_ex": None, "importe": None, "lectura": "sin leer: ver el comunicado"}
+ok(empresas.completo_pagos([leido], hoy, "2024-11-01") == (True, None), "Histórico desde 400 días antes de la ventana y todo leído: completo")
+ok(empresas.completo_pagos([leido], hoy, "2024-11-05")[0] is False and empresas.completo_pagos([leido], hoy, "2024-11-04")[0] is True,
+   "Borde: el histórico tiene que empezar como muy tarde 400 días antes del inicio de la ventana (04/11/2024 para el 09/12/2026)")
+c, m = empresas.completo_pagos([leido], hoy, "2025-10-17")
+ok(c is False and m == "el histórico de comunicados empieza el 17/10/2025: un pago de la ventana pudo comunicarse antes",
+   f"Histórico del 17/10/2025 (el de hoy): incompleto, con el motivo ({m})")
+c, m = empresas.completo_pagos([leido, sinleer], hoy, "2024-01-01")
+ok(c is False and m == "anuncios sin leer en la ventana: 3083", f"Un anuncio sin leer deja el recuento incompleto ({m})")
+ok(empresas.completo_pagos([], hoy, None) == (False, "sin histórico de comunicados"), "Sin histórico, incompleto")
+r = empresas.pagos_12m([leido, sinleer], hoy, "2024-01-01", anuncios=[leido])
+ok(set(r) == {"n", "completo", "motivo", "pagos"} and r["completo"] is True and r["n"] == 1,
+   "pagos_12m lleva n, completo, motivo y pagos; el «sin leer» se mira en los anuncios de la ventana")
+with tempfile.TemporaryDirectory() as d:
+    raiz = Path(d)
+    fuentes(raiz)
+    por = {x["isin"]: x for x in empresas.generar(raiz, HOY)}
+    ok(all(x["pagos_12m"]["completo"] is False for x in por.values())
+       and por[REP]["fuentes"]["registro_oficial"]["inicio_historico"] == "2025-10-10"
+       and por[REP]["pagos_12m"]["motivo"].startswith("el histórico de comunicados empieza el 10/10/2025"),
+       "Con el histórico de la prueba (IP desde el 10/10/2025, OIR desde el 08/10/2025), ninguna ficha está completa")
+
 # Control con pandas de los pagos de doce meses: filtrar por fecha efectiva y quitar duplicados de fecha da lo mismo
 casos = pd.DataFrame([("2026-01-05", "2026-02-01", None, 0.5), ("2026-01-20", "2026-02-01", None, 0.5), ("2026-03-01", None, "2026-03-05", 0.2),
                       ("2026-04-01", None, None, 0.9), ("2026-11-30", "2026-12-20", "2026-12-15", 0.4), ("2025-06-01", "2025-07-01", None, 0.1)],
