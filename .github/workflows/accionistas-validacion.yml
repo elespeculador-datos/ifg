@@ -31,7 +31,7 @@ jobs:
           set -o pipefail
           mkdir -p salida/entrada
           curl -sS -f -o salida/entrada/ultima.json https://datos.elespeculador.com/accionistas/datos/ultima.json
-          python accionistas/duenos.py --salida salida/accionistas --local salida/entrada/ultima.json | tee -a "$GITHUB_STEP_SUMMARY"
+          python accionistas/duenos.py --salida salida/accionistas --local salida/entrada/ultima.json | tee -a "$GITHUB_STEP_SUMMARY" || test $? -eq 1
       - name: Qué queda y qué se excluye (nombres de entidades y recuentos; sin nombres de personas)
         run: |
           python - <<'EOF'
@@ -39,22 +39,18 @@ jobs:
           sys.path.insert(0, "accionistas")
           import duenos as d
           j = json.load(open("salida/entrada/ultima.json", encoding="utf-8"))
-          total_j = total_f = 0
-          raros = []
+          # Este registro es público (repositorio público): nunca se imprime un nombre excluido, solo recuentos.
+          revisados = d.cargar_revisados()
+          total_j = total_f = total_p = 0
           for e in j["empresas"]:
               if e.get("fuera"):
                   continue
               jur = [f["accionista"] for f in e["accionistas"] if d.persona_juridica(f["accionista"])]
-              fis = [f["accionista"] for f in e["accionistas"] if not d.persona_juridica(f["accionista"])]
-              total_j += len(jur); total_f += len(fis)
-              print(f"{e['empresa']}: {len(jur)} jurídicas, {len(fis)} excluidas | " + "; ".join(jur))
-              for n in fis:
-                  if not d.FORMA_PERSONA.match(d._sin_tildes(n).strip()):
-                      raros.append((e["empresa"], n))
-          print(f"\nTOTAL: {total_j} jurídicas, {total_f} excluidas")
-          print("Excluidas que NO tienen la forma «APELLIDOS , NOMBRE» (revisar: podrían ser entidades sin palabra clave):")
-          for emp, n in raros:
-              print("   ", emp, "|", n)
+              fis = len(e["accionistas"]) - len(jur) + e.get("fisicas_excluidas", 0)
+              pend = [n for n in jur if n.strip() not in revisados]
+              total_j += len(jur) - len(pend); total_f += fis; total_p += len(pend)
+              print(f"{e['empresa']}: {len(jur) - len(pend)} jurídicas, {fis} excluidas, {len(pend)} sin revisar")
+          print(f"\nTOTAL: {total_j} jurídicas, {total_f} excluidas, {total_p} sin revisar (los nombres, en la ficha de la CNMV)")
           EOF
           echo "===== fragmento (primeras 60 líneas)"; head -60 salida/accionistas/fragmento-wp.html
       - name: Guardar la salida como artefacto

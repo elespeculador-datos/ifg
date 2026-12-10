@@ -61,12 +61,25 @@ MAX_FALLOS = 5
 PAUSA = 2.0  # segundos entre consultas a la CNMV
 DIAS_RECIENTES = 30  # ventana de la tabla de notificaciones recientes
 MOSTRAR_RECIENTES = False  # tabla de notificaciones recientes: apagada hasta que se decida si se publica
-SOLO_JURIDICAS = True  # las personas físicas se cuentan, no se publican ni se guardan
+SOLO_JURIDICAS = True  # las personas físicas se cuentan, no se publican ni se guardan (regla de Legal, 08/12/2026)
+# Lista cerrada de titulares que una persona ha revisado y son personas jurídicas. Un titular que no está en ella
+# no se publica (se cuenta como pendiente de revisión) y la pasada termina con código 1 para que se abra la incidencia.
+REVISADOS = Path(__file__).resolve().parent / "titulares_revisados.csv"
+CODIGO_PENDIENTES = 1  # salidas escritas sin los titulares nuevos; hay que revisarlos
+CODIGO_BARRERA = 4  # la barrera ha encontrado una posible persona física: no se escribe nada
+
+# Formas societarias. Tras la coma de la CNMV («PONTEGADEA INVERSIONES, S.L.») son la única prueba de entidad;
+# sin coma, las que coinciden con apellidos o partículas (SÁ, AS, SE, CO…) solo cuentan si cierran el nombre.
+FORMAS = {"SA", "SAU", "SL", "SLU", "SRL", "SARL", "SAS", "SPA", "SRO", "BV", "NV", "CV", "LTD", "LIMITED", "INC", "LLC", "LP",
+          "LLP", "PLC", "GMBH", "AG", "KG", "SE", "OY", "AB", "AS", "ASA", "APS", "CORP", "CO", "SCA", "SCS", "PTY", "ICAV",
+          "SICAV", "SICAF", "SOCIMI", "SME", "RL", "QCSC", "AIE", "SCOOP", "SGIIC", "SGR", "SGEIC"}
+FORMAS_AMBIGUAS = {"SA", "AS", "SE", "CO", "AB", "OY", "AG", "KG", "CV", "LP", "SL", "APS", "ASA", "SAS", "SPA", "SRO", "RL",
+                   "SME", "SCA", "SCS", "AIE"}
 
 # Palabras (o siglas) que solo aparecen en nombres de personas jurídicas. Se comparan sin tildes, sin puntos y
 # por palabra entera. Si un nombre no lleva ninguna y tiene la forma «APELLIDOS , NOMBRE» de la CNMV, o no
 # lleva ninguna y no está en CONOCIDAS, se trata como persona física (se excluye): mejor perder cobertura que
-# publicar a una persona.
+# publicar a una persona. «REAL» no está: es apellido («REAL ESTATE» ya entra por ESTATE).
 PALABRAS_JURIDICAS = {
     "SA", "SAU", "SL", "SLU", "SRL", "SAS", "SARL", "SPA", "SRO", "BV", "NV", "CV", "LTD", "LIMITED", "INC", "LLC", "LP", "LLP",
     "PLC", "GMBH", "AG", "KG", "SE", "OY", "AB", "AS", "ASA", "APS", "CORP", "CORPORATION", "CORPORACION", "COMPANY", "COMPAÑIA",
@@ -79,7 +92,7 @@ PALABRAS_JURIDICAS = {
     "ENTERPRISES", "VENTURES", "EQUITY", "PARTNERSHIP", "ASOCIACION", "ASSOCIATION", "INSTITUTE", "INSTITUTO", "UNIVERSITY",
     "ENAIRE", "SEPI", "CONCERTADA", "KINGDOM", "REPUBLIC", "ESTADO", "STATE", "TESORO", "TREASURY", "INVESTORS", "SECURITIES",
     "TRUSTEES", "PATRIMONIO", "PARTICIPACIONES", "GESTION", "GESTORA", "ENERGIA", "ENERGY", "TELECOM", "AIRLINES", "PROPERTIES",
-    "INMOBILIARIA", "REAL", "ESTATE", "SERVICIOS", "SERVICES", "SYSTEMS", "TECHNOLOGIES", "RENOVABLES", "RENEWABLES",
+    "INMOBILIARIA", "ESTATE", "SERVICIOS", "SERVICES", "SYSTEMS", "TECHNOLOGIES", "RENOVABLES", "RENEWABLES",
     "CONSTRUCCION", "ACTIVIDADES", "PRIVADA", "BANCARIA", "ESTALVIS", "CORPORATIVA", "EMPRESARIAL", "MASTER", "PORTFOLIO",
     "STRATEGIES", "OPPORTUNITIES", "FFI", "ETF", "UCITS", "PENSION", "RETIREMENT", "SOVEREIGN", "WEALTH", "AUTONOMA",
     "GOBIERNO", "MINISTERIO", "REINO", "GENERALITAT", "COMUNIDAD", "AYUNTAMIENTO", "DIPUTACION", "CONSORCIO", "AGENCIA",
@@ -104,27 +117,110 @@ def _normal(nombre: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^A-Z0-9& ]", " ", _sin_tildes(nombre).replace("&AMP;", "&").replace(".", ""))).strip()
 
 
+def _tras_la_coma_es_forma(nombre: str) -> bool:
+    """En la forma «X , Y» de la CNMV, True solo si Y es una forma societaria (S.A., B.V., INC…), no un nombre de pila."""
+    tras = _normal(_sin_tildes(nombre).rsplit(",", 1)[1]).split()
+    return bool(tras) and all(p in FORMAS for p in tras)
+
+
 def persona_juridica(nombre: str) -> bool:
-    """True si el nombre tiene la forma de una entidad (y no de una persona física). Compara palabras enteras."""
+    """True si el nombre tiene la forma de una entidad (y no de una persona física). Compara palabras enteras.
+
+    1. Forma «APELLIDOS , NOMBRE» (una coma, sin cifras): entidad solo si tras la coma hay una forma societaria.
+    2. Sin esa forma: entidad si lleva una palabra de entidad, o una forma societaria ambigua al final del nombre.
+    3. Si no, entidad solo si está en la lista corta CONOCIDAS. En la duda, persona física (se excluye)."""
     n = _normal(nombre)
-    palabras = set(n.split())
-    if palabras & PALABRAS_JURIDICAS:
-        return True
+    palabras = n.split()
     if FORMA_PERSONA.match(_sin_tildes(nombre).strip()):
-        return False
+        return _tras_la_coma_es_forma(nombre)
+    if set(palabras) & (PALABRAS_JURIDICAS - FORMAS_AMBIGUAS):
+        return True
+    if palabras and palabras[-1] in FORMAS:
+        return True
     return any(re.search(r"(?<![A-Z0-9])" + re.escape(_normal(c)) + r"(?![A-Z0-9])", n) for c in CONOCIDAS)
 
 
+def _quien(f: dict) -> str:
+    """Cómo se nombra una fila en avisos y errores: nunca con el nombre de una persona física (los registros del
+    servidor acaban en incidencias públicas de GitHub)."""
+    return f["accionista"] if persona_juridica(f["accionista"]) else "una participación de persona física"
+
+
+def filtrar_empresa(e: dict) -> dict:
+    """Deja en la empresa solo las participaciones de personas jurídicas y suma las excluidas a la cuenta (sin
+    guardarlas). La «información adicional» de la CNMV se vacía: puede nombrar a la persona que controla una
+    sociedad o a los miembros de una acción concertada. Idempotente: una segunda pasada suma 0."""
+    if e.get("fuera"):
+        return e
+    filas = e.get("accionistas", [])
+    juridicas = [{**f, "info": ""} for f in filas if persona_juridica(f["accionista"])]
+    e["fisicas_excluidas"] = e.get("fisicas_excluidas", 0) + len(filas) - len(juridicas)
+    e["accionistas"] = juridicas
+    return e
+
+
 def solo_juridicas(datos: dict) -> dict:
-    """Deja en cada empresa solo las participaciones de personas jurídicas y cuenta las excluidas (sin guardarlas)."""
+    """Aplica filtrar_empresa a todas las empresas."""
+    for e in datos.get("empresas", []):
+        filtrar_empresa(e)
+    return datos
+
+
+def cargar_revisados(ruta: Path = REVISADOS) -> set[str]:
+    """Titulares revisados a mano (personas jurídicas). Sin el fichero no se publica nada: falla cerrado."""
+    if not ruta.exists():
+        raise PersonaFisicaEnSalida(f"falta {ruta.name}: sin lista de titulares revisados no se publica nada")
+    with ruta.open(encoding="utf-8", newline="") as fh:
+        nombres = {r["titular"].strip() for r in csv.DictReader(fh) if r.get("titular", "").strip()}
+    if not nombres:
+        raise PersonaFisicaEnSalida(f"{ruta.name} está vacío")
+    return nombres
+
+
+def retener_no_revisados(datos: dict, revisados: set[str]) -> int:
+    """Saca de la salida los titulares que nadie ha revisado todavía (no se guardan ni se nombran en el registro) y los
+    cuenta por empresa en `pendientes_revision`. Devuelve cuántos hay en total."""
+    total = 0
     for e in datos.get("empresas", []):
         if e.get("fuera"):
             continue
         filas = e.get("accionistas", [])
-        juridicas = [f for f in filas if persona_juridica(f["accionista"])]
-        e["fisicas_excluidas"] = len(filas) - len(juridicas)
-        e["accionistas"] = juridicas
-    return datos
+        quedan = [f for f in filas if f["accionista"].strip() in revisados]
+        n = len(filas) - len(quedan)
+        if n:
+            e["pendientes_revision"] = e.get("pendientes_revision", 0) + n
+            e["accionistas"] = quedan
+            AVISOS.append(f"{e['empresa']}: {n} titular{'es' if n > 1 else ''} nuevo{'s' if n > 1 else ''} sin revisar; "
+                          "no se publica hasta que alguien lo revise en la ficha de la CNMV y lo añada a titulares_revisados.csv")
+        total += e.get("pendientes_revision", 0)
+    return total
+
+
+def comprobar_publicable(datos: dict, revisados: set[str]) -> None:
+    """Barrera antes de escribir nada. Comprobaciones independientes del filtro: si alguna falla, se lanza
+    PersonaFisicaEnSalida y no se escribe ningún fichero (se queda la última salida buena)."""
+    problemas = []
+    for e in datos.get("empresas", []):
+        if e.get("fuera"):
+            continue
+        for i, f in enumerate(e.get("accionistas", []), 1):
+            nombre = f.get("accionista", "")
+            st = _sin_tildes(nombre).strip()
+            if FORMA_PERSONA.match(st) and not _tras_la_coma_es_forma(nombre):
+                problemas.append(f"{e['empresa']}, fila {i}: forma «APELLIDOS , NOMBRE»")
+            elif not persona_juridica(nombre):
+                problemas.append(f"{e['empresa']}, fila {i}: el clasificador no la reconoce como entidad")
+            elif nombre.strip() not in revisados:
+                problemas.append(f"{e['empresa']}, fila {i}: titular sin revisar")
+            if (f.get("info") or "").strip():
+                problemas.append(f"{e['empresa']}, fila {i}: lleva información adicional de la CNMV")
+            if set(f) - CAMPOS_FILA:
+                problemas.append(f"{e['empresa']}, fila {i}: campos inesperados {sorted(set(f) - CAMPOS_FILA)}")
+    if problemas:
+        raise PersonaFisicaEnSalida(f"{len(problemas)} fila(s) no publicables; no se escribe nada: " + "; ".join(problemas[:10]))
+
+
+CAMPOS_FILA = {"accionista", "acciones", "directo", "indirecto", "instrumentos", "total", "fecha", "info"}
 
 # ISIN -> (nombre corto, texto que se busca en la CNMV, comienzo del nombre en la CNMV)
 EMPRESAS = {
@@ -173,6 +269,10 @@ COLUMNAS = {"Denominación": "accionista", "% Total (A)": "acciones", "% Directo
 
 class DatosRaros(Exception):
     pass
+
+
+class PersonaFisicaEnSalida(Exception):
+    """La barrera ha encontrado algo que podría ser una persona física: no se escribe nada."""
 
 
 AVISOS: list[str] = []
@@ -311,12 +411,12 @@ def revisar_filas(filas: list[dict], empresa: str) -> None:
     for f in filas:
         for k in ("acciones", "directo", "indirecto", "instrumentos", "total"):
             if f[k] is not None and not 0 <= f[k] <= 100:
-                raise DatosRaros(f"{empresa}: porcentaje fuera de rango en {f['accionista']}")
+                raise DatosRaros(f"{empresa}: porcentaje fuera de rango en {_quien(f)}")
         a, b, t = f["acciones"] or 0, f["instrumentos"] or 0, f["total"]
         if t is None or abs(a + b - t) > 0.0015:
-            raise DatosRaros(f"{empresa}: A + B no cuadra con el total en {f['accionista']}")
+            raise DatosRaros(f"{empresa}: A + B no cuadra con el total en {_quien(f)}")
         if not f["fecha"]:
-            AVISOS.append(f"{empresa}: {f['accionista']} sin fecha de registro")
+            AVISOS.append(f"{empresa}: {_quien(f)} sin fecha de registro")
 
 
 def consultar(anterior: dict) -> dict:
@@ -342,8 +442,9 @@ def consultar(anterior: dict) -> dict:
             revisar_filas(d["accionistas"], corto)
             if not d["accionistas"]:
                 raise DatosRaros("la tabla de accionistas viene vacía")
-            empresas.append({"isin": isin, "empresa": corto, "nombre_cnmv": nombre_cnmv, "fuera": False,
-                             "consulta": datetime.now(timezone.utc).date().isoformat(), **d})
+            # Las filas de personas físicas no salen de aquí: se cuentan y se descartan antes de guardar nada.
+            empresas.append(filtrar_empresa({"isin": isin, "empresa": corto, "nombre_cnmv": nombre_cnmv, "fuera": False,
+                                             "consulta": datetime.now(timezone.utc).date().isoformat(), **d}))
         except DatosRaros as e:
             fallos.append(f"{corto}: {e}")
             if isin in previas and not previas[isin].get("fuera"):
@@ -372,12 +473,14 @@ def frase_empresa(e: dict) -> str:
         x = e.get("fisicas_excluidas", 0)
         if n == 0:
             return ("<p>La CNMV no recoge participaciones significativas de personas jurídicas"
-                    + (f"; las {x} que recoge son de personas físicas y no se muestran aquí" if x else "") + ".</p>")
+                    + (f"; las {x} que recoge son de personas físicas y no se muestran aquí" if x else "") + "."
+                    + _frase_pendientes(e) + "</p>")
         return (f"<p>La CNMV recoge {n} {'participación' if n == 1 else 'participaciones'} de personas jurídicas, solo a través de "
-                "instrumentos financieros" + (f"; además, {x} de personas físicas, que no se muestran" if x else "") + ".</p>")
+                "instrumentos financieros" + (f"; además, {x} de personas físicas, que no se muestran" if x else "") + "."
+                + _frase_pendientes(e) + "</p>")
     nom = lambda f: html.escape(f["accionista"])  # noqa: E731
     # Sin deducir relaciones de control: dos filas con el mismo porcentaje pueden ser dos accionistas distintos
-    # (SEPI y Amancio Ortega en Enagás) o la misma participación, directa e indirecta (Criteria y la Fundación).
+    # o la misma participación, directa e indirecta (Criteria y la Fundación).
     if len(p) == 1:
         t = f"La mayor participación por acciones es la de {nom(p[0])}, con el {_pct(p[0]['acciones'])} de los derechos de voto."
     else:
@@ -391,7 +494,15 @@ def frase_empresa(e: dict) -> str:
     if x:
         t += (f" Además recoge {x} participación de una persona física, que no se muestra aquí." if x == 1
               else f" Además recoge {x} participaciones de personas físicas, que no se muestran aquí.")
-    return f"<p>{t}</p>"
+    return f"<p>{t}{_frase_pendientes(e)}</p>"
+
+
+def _frase_pendientes(e: dict) -> str:
+    n = e.get("pendientes_revision", 0)
+    if not n:
+        return ""
+    return (" Hay una participación nueva en revisión, que se mostrará cuando se compruebe." if n == 1
+            else f" Hay {n} participaciones nuevas en revisión, que se mostrarán cuando se comprueben.")
 
 
 def tabla_empresa(e: dict) -> str:
@@ -458,7 +569,8 @@ def huella(datos: dict, hoy: str) -> str:
     """Resumen de los datos (sin fechas de consulta), para saber si algo ha cambiado. Incluye qué filas entran en
     la tabla de las notificaciones recientes, que cambia aunque no lleguen datos nuevos."""
     base = [[e["isin"], e.get("fuera"), e.get("fisicas_excluidas", 0), [[f["accionista"], f["acciones"], f["instrumentos"], f["total"], f["fecha"]]
-                                                                      for f in e.get("accionistas", [])]] for e in datos["empresas"]]
+                                                                      for f in e.get("accionistas", [])]]
+            + ([e["pendientes_revision"]] if e.get("pendientes_revision") else []) for e in datos["empresas"]]
     if MOSTRAR_RECIENTES:
         base.append([[e["isin"], f["accionista"], f["fecha"]] for e, f in recientes(datos, hoy)])
     return hashlib.sha256(json.dumps(base, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
@@ -590,20 +702,27 @@ def main() -> int:
     salida = Path(a.salida)
     previo = salida / "datos" / "ultima.json"
     anterior = json.loads(previo.read_text(encoding="utf-8")) if previo.exists() else {}
+    revisados = cargar_revisados()  # antes de consultar: sin lista, no se gasta una consulta a la CNMV
     datos = json.loads(Path(a.local).read_text(encoding="utf-8")) if a.local else consultar(anterior)
-    if SOLO_JURIDICAS:
-        datos = solo_juridicas(datos)
+    if not SOLO_JURIDICAS:
+        raise PersonaFisicaEnSalida("SOLO_JURIDICAS está apagado: regla de Legal del 08/12/2026, no se publica nada")
+    datos = solo_juridicas(datos)
     for e in datos["empresas"]:
+        if not e.get("de_consulta_anterior"):
+            e.pop("pendientes_revision", None)  # se recalcula en cada pasada con la lista vigente
         if not e.get("fuera"):
             revisar_filas(e["accionistas"], e["empresa"])
+    pendientes = retener_no_revisados(datos, revisados)
+    comprobar_publicable(datos, revisados)  # barrera: si falla, no se escribe nada
     fecha = a.fecha or datetime.now(timezone.utc).date().isoformat()
     cambia = escribir(datos, fecha, salida)
     for av in AVISOS:
         print(f"::warning::{av}")
     con = [e for e in datos["empresas"] if not e.get("fuera")]
     print(f"{len(con)} empresas con datos de la CNMV, {sum(len(e['accionistas']) for e in con)} participaciones de personas jurídicas "
-          f"({sum(e.get('fisicas_excluidas', 0) for e in con)} de personas físicas excluidas). {'Datos nuevos.' if cambia else 'Sin cambios.'}")
-    return 0
+          f"({sum(e.get('fisicas_excluidas', 0) for e in con)} de personas físicas excluidas, {pendientes} pendientes de revisión). "
+          f"{'Datos nuevos.' if cambia else 'Sin cambios.'}")
+    return CODIGO_PENDIENTES if pendientes else 0
 
 
 if __name__ == "__main__":
@@ -612,3 +731,6 @@ if __name__ == "__main__":
     except DatosRaros as e:
         print(f"::error::{e}")
         sys.exit(1)
+    except PersonaFisicaEnSalida as e:
+        print(f"::error::BARRERA DE PERSONAS FÍSICAS: {e}")
+        sys.exit(CODIGO_BARRERA)
