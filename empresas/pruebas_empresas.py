@@ -557,6 +557,27 @@ with tempfile.TemporaryDirectory() as d:
     finally:
         empresas.PAGOS_CNMV = antes
 
+# Dividendos comprobados a mano (1.3.3; cnmv/dividendos_comprobados.csv): el extraordinario de Sabadell va en un
+# comunicado de operaciones corporativas que el colector no clasifica como dividendo; entra igual en `dividendos`
+SAB = "ES0113860A34"
+with tempfile.TemporaryDirectory() as d:
+    raiz = Path(d)
+    fuentes(raiz)
+    hoy = date(2026, 12, 9)
+    divs = (raiz / "cnmv/datos/dividendos.csv").read_text(encoding="utf-8")
+    escribe(raiz, "cnmv/datos/dividendos.csv", divs.replace("intentos,enlace\n", "intentos,enlace,lector\n") +
+            f"OIR,40611,2026-05-01,{SAB},Sabadell,Dividendo,0.5,EUR,,,2026-05-29,completa,0,https://cnmv/oir/40611,a mano 2026-12-09\n"
+            f"IP,2700,2025-06-01,{SAB},Sabadell,Dividendo,0.07,EUR,,,2025-12-29,completa,0,https://cnmv/ip/2700,a mano 2026-12-09\n"
+            f"OIR,40612,2026-05-01,{SAB},Sabadell,Dividendo,0.9,EUR,,,2026-05-29,completa,1,https://cnmv/oir/40612,2026-11-24a\n")
+    escribe(raiz, "cnmv/datos/comunicados.csv", "canal,nreg,fecha,emisor,categoria,texto,enlace\n"
+            "OIR,40611,2026-05-01T08:00:00,SABADELL,Sobre operaciones corporativas,Banco Sabadell informa que ha transmitido TSB.,https://cnmv/oir/40611\n")
+    sb = {x["isin"]: x for x in empresas.generar(raiz, hoy)}[SAB]
+    ok([(x["nreg"], x["importe"], x["estado_pago"]) for x in sb["dividendos"]] == [("40611", 0.5, "pagado")]
+       and sb["dividendos"][0]["titulo"] == "Banco Sabadell informa que ha transmitido TSB.",
+       f"Comprobado a mano fuera de la caja de dividendos: entra con su título de la CNMV ({sb['dividendos']})")
+    ok([(p["fecha"], p["importe"]) for p in sb["pagos_12m"]["pagos"]] == [("2026-05-29", 0.5), ("2025-12-29", 0.07)],
+       f"Y sus pagos cuentan, también el comunicado antes de la ventana; una fila automática fuera de la caja de dividendos, no ({sb['pagos_12m']['pagos']})")
+
 # Control con pandas de los pagos de doce meses: filtrar por fecha efectiva y quitar duplicados de fecha da lo mismo
 casos = pd.DataFrame([("2026-01-05", "2026-02-01", None, 0.5), ("2026-01-20", "2026-02-01", None, 0.5), ("2026-03-01", None, "2026-03-05", 0.2),
                       ("2026-04-01", None, None, 0.9), ("2026-11-30", "2026-12-20", "2026-12-15", 0.4), ("2025-06-01", "2025-07-01", None, 0.1)],
