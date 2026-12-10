@@ -89,5 +89,20 @@ with tempfile.TemporaryDirectory() as d:
     except ValueError:
         ok(True, "ISIN repetido para la carga")
 
+# 1.1.0: sector por el NIF del emisor (directivos). Muestra fija de los pares NIF-ISIN del CSV público de directivos
+# del 09/12/2026 (sin nombres de personas: el CSV no los lleva).
+ok(all((f.get("nif") or "").strip() == "" or (len(f["nif"].strip()) == 9 and f["nif"].strip()[0].isalpha()) for f in tabla.values()),
+   "Los NIF de la tabla tienen 9 caracteres y empiezan por letra")
+nifs = [f["nif"] for f in tabla.values() if f.get("nif")]
+ok(len(nifs) == len(set(nifs)), "Ningún NIF repetido en la tabla")
+ok(sectores.sector_de_emisor("ESO130960018", "A28294726", tabla) == "energia-utilities", "Enagás con el ISIN mal escrito por la CNMV: por su NIF")
+ok(sectores.sector_de_emisor("ES0122060314", "A01115286", tabla) == "consumo", "Naturhouse registrada con el ISIN de FCC: manda el NIF")
+ok(sectores.sector_de_emisor("ES0122060314", "", tabla) == "industria-construccion", "Sin NIF, manda el ISIN (FCC)")
+ok(sectores.sector_de_emisor("US05946K1016", "A48265169", tabla) == "financiero-seguros", "ADR de BBVA: por el NIF de BBVA")
+ok(sectores.sector_de_emisor("XX0000000000", "Z00000000", tabla) == sectores.SIN_SECTOR, "Ni NIF ni ISIN conocidos: sin sector")
+muestra = list(csv.DictReader(open(os.path.join(AQUI, "pruebas_sectores", "emisores_directivos_2026-12-09.csv"), encoding="utf-8")))
+sin = sorted({m["emisor"] for m in muestra if sectores.sector_de_emisor(m["isin"], m["nif"], tabla) == sectores.SIN_SECTOR})
+ok(not sin, f"Todo emisor con operaciones de directivos desde 2019 tiene sector (faltan: {sin})")
+
 print(f"{TOTAL - len(FALLOS)}/{TOTAL} comprobaciones superadas")
 sys.exit(1 if FALLOS else 0)

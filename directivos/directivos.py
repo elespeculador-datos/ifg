@@ -49,7 +49,7 @@ from pathlib import Path
 
 import requests
 
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 PAGINA_WP = "https://elespeculador.com/compras-y-ventas-de-directivos/"
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/directivos/"
 URL_LISTADO = "https://www.cnmv.es/portal/consultas/directivos-resultado.aspx"
@@ -578,7 +578,8 @@ def calcular(operaciones: list[dict], hoy: date, cobertura: dict) -> dict:
         grupos: dict[str, dict] = {}
         sin = set()
         for o in ops:
-            clave = _sectores.sector_de(o.get("isin"), SECTORES)
+            clave = (_sectores.sector_de_emisor(o.get("isin"), o.get("nif"), SECTORES)
+                     if hasattr(_sectores, "sector_de_emisor") else _sectores.sector_de(o.get("isin"), SECTORES))
             if clave == _sectores.SIN_SECTOR:
                 sin.add(o.get("isin") or o["emisor"])
             g = grupos.setdefault(clave, {"sector": clave, "nombre": _sectores.nombre_sector(clave), "compras_n": 0, "ventas_n": 0, "compras_eur": 0.0, "ventas_eur": 0.0, "empresas": set()})
