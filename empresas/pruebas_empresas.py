@@ -594,6 +594,9 @@ ok(empresas._eur(30100) == "30.100 €" and empresas._eur(None) == "—" and emp
 ok(empresas._dia("2026-11-06T08:59:25") == "2026-11-06" and empresas._dia(None) == "" and empresas._num("") is None and empresas._num("1.5") == 1.5, "Utilidades de fecha y número")
 ok(empresas._num("nan") is None and empresas._num("inf") is None, "Sin NaN ni infinitos: el JSON es siempre válido")
 ok(len(empresas.universo()) == 35, "El universo del repositorio tiene 35 empresas")
+_isines = {u["isin"] for u in empresas.universo()}
+ok("ES0178165017" in _isines and "ES0105563003" not in _isines,
+   "1.3.4: el universo sigue a dividendos/ibex35.csv (entra Técnicas Reunidas el 21/12/2026; Acciona Energía, con alias en cnmv/empresas.csv, ya no)")
 ok(empresas.es_entidad("Marshall Wace LLP") and empresas.es_entidad("Caisse de dépôt et placement du Québec") and not empresas.es_entidad("GARCIA PEREZ, JUAN"),
    "Regla de persona jurídica para tenedores de cortos")
 

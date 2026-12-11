@@ -61,7 +61,7 @@ DATOS = SALIDA / "datos"
 HISTORICO = DATOS / "comunicados.csv"
 EMPRESAS = Path(__file__).resolve().parent / "empresas.csv"
 IBEX35 = RAIZ / "dividendos" / "ibex35.csv"      # la misma composición que usa el calendario de dividendos
-IBEX35_VALIDA_HASTA = "2026-12-20"                 # mover junto con la de dividendos/calendario.py tras cada revisión
+IBEX35_VALIDA_HASTA = "2027-03-21"                 # mover junto con la de dividendos/calendario.py tras cada revisión
 FICHAS = "https://elespeculador.com/ibex35/"
 # Dirección pública de esta salida. Por defecto, GitHub Pages; en el servidor
 # smpro-datos-1, la variable de entorno ESPEC_DATOS_BASE vale
