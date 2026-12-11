@@ -2,7 +2,7 @@
 
 Pregunta del lector (en la ficha de cada empresa del IBEX 35): ¿qué está pasando con esta empresa que no sale en la cotización: qué ha comunicado a la CNMV, qué dividendos ha anunciado, quién apuesta en contra, si compran o venden sus directivos, quién manda en el capital y si está recomprando?
 
-Estado: **contrato 1.0 con el chat de fichas de Tecnología (21/11/2026; encargo formal del 22/11), versión 1.3.3 (09/12/2026)**. Funciona con las fuentes que ya sirve el servidor (cnmv, cortos, accionistas filtrado) y completa `directivos` cuando se despliegue su colector. Sin nada de BME (ni dividendos, ni rentabilidades, ni precios).
+Estado: **contrato 1.0 con el chat de fichas de Tecnología (21/11/2026; encargo formal del 22/11), versión 1.3.4 (11/12/2026)**. Desde la 1.3.4, el universo son las empresas de `cnmv/empresas.csv` que están en `dividendos/ibex35.csv`: `cnmv/empresas.csv` guarda también el alias de las que salen (Acciona Energía, fuera desde el 21/12/2026). Funciona con las fuentes que ya sirve el servidor (cnmv, cortos, accionistas filtrado) y completa `directivos` cuando se despliegue su colector. Sin nada de BME (ni dividendos, ni rentabilidades, ni precios).
 
 ## Contrato 1.0 (Datos ↔ chat «Fichas de valores», 21/11/2026)
 
