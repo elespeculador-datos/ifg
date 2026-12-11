@@ -27,7 +27,10 @@ personas físicas. Fuente: D. G. del Tesoro y Política Financiera (www.tesoro.e
   variable, (s) sindicación, «>30a» más de 30 años. La serie a 10 años y las medias anuales excluyen
   indexados, verdes, variables y sindicaciones.
 - tesoro.es no envía el certificado intermedio (FNMT): el script lo descarga del campo AIA y lo añade
-  a certifi. La verificación TLS sigue activa.
+  a certifi. La verificación TLS sigue activa. Desde el 11/12/2026 (incidencia #159), el intermedio solo entra si
+  lo firma una raíz de certifi (`openssl verify`), se guarda en `$ESPEC_CACHE_DIR/tesoro/intermedio.pem` y se
+  reutiliza mientras verifique, sin bajarlo en cada pasada; si tesoro.es renueva su certificado y la conexión falla
+  por TLS, se baja otra vez una sola vez. La descarga se intenta tres veces.
 - Condiciones del Tesoro: reproducción fiel, citando a la D. G. del Tesoro y Política Financiera; se
   permiten cálculos.
 

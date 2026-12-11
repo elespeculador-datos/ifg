@@ -302,7 +302,49 @@ def memoria_y_proteccion(web: list[dict], em: list[dict]) -> None:
         bonos.AVISOS.clear()
 
 
+def intermedio_tls(mod) -> None:
+    """Incidencia #159 (10/12/2026): el intermedio de tesoro.es se guarda en la caché y solo vale si lo firma una raíz de
+    certifi. Sin red: la FNMT verdadera (la de nowcast/) verifica; una falsa con el mismo nombre, no."""
+    import os
+    raiz = Path(__file__).resolve().parent.parent
+    fnmt = (raiz / "nowcast" / "fnmt_ac_componentes_informaticos.pem").read_text()
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        falsa = tmp / "falsa.pem"
+        os.system(f"openssl req -x509 -newkey rsa:2048 -nodes -keyout {tmp / 'k.pem'} -out {falsa} -days 30 "
+                  f"-subj '/C=ES/O=FNMT-RCM/OU=AC Componentes Informaticos' >/dev/null 2>&1")
+        ok(mod._intermedio_valido(fnmt), "TLS: el intermedio de la FNMT verifica contra certifi")
+        ok(not mod._intermedio_valido(falsa.read_text()) and not mod._intermedio_valido("basura"),
+           "TLS: un certificado autofirmado con el nombre de la FNMT no entra en el almacén")
+        antes, bajar = mod.INTERMEDIO, mod._bajar_intermedio
+        mod.INTERMEDIO = tmp / "cache" / "tesoro" / "intermedio.pem"
+        pedidas = []
+        mod._bajar_intermedio = lambda host: pedidas.append(host) or fnmt
+        try:
+            a1 = Path(mod._almacen_con_intermedio("www.tesoro.es")).read_text()
+            a2 = Path(mod._almacen_con_intermedio("www.tesoro.es")).read_text()
+            ok(pedidas == ["www.tesoro.es"] and mod.INTERMEDIO.read_text() == fnmt and a1 == a2 and a1.endswith(fnmt),
+               f"TLS: se baja una vez y la pasada siguiente usa la caché, sin red ({pedidas})")
+            mod._almacen_con_intermedio("www.tesoro.es", refrescar=True)
+            ok(pedidas == ["www.tesoro.es"] * 2, "TLS: con refrescar se baja otra vez (tesoro.es renovó su certificado)")
+            mod.INTERMEDIO.write_text(falsa.read_text())
+            mod._almacen_con_intermedio("www.tesoro.es")
+            ok(len(pedidas) == 3 and mod.INTERMEDIO.read_text() == fnmt, "TLS: una caché que no verifica se descarta y se baja otra vez")
+            mod._bajar_intermedio = lambda host: ""
+            mod.INTERMEDIO.unlink()
+            try:
+                mod._almacen_con_intermedio("www.tesoro.es")
+                ok(False, "TLS: sin intermedio válido tiene que parar")
+            except mod.DatosRaros:
+                ok(True, "")
+        finally:
+            mod.INTERMEDIO, mod._bajar_intermedio = antes, bajar
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
+    intermedio_tls(bonos)
     d = datos_simulados()
     ok([c["subasta"] for c in bonos.proximas_desde(d, "2026-11-18")[:3]] == ["2026-11-20", "2026-12-10", "2026-12-20"], "próximas desde el día de la pasada")
     ok(len(bonos.proximas_desde(d, "")) == 24, "sin fecha, todas")
