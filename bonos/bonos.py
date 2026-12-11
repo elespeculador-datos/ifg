@@ -172,9 +172,23 @@ def sesion() -> requests.Session:
     return s
 
 
-def _almacen_con_intermedio(host: str) -> str:
-    """El servidor de tesoro.es no envía el certificado intermedio: se descarga el que anuncia su propio certificado
-    (AIA) y se añade al almacén de certifi. La verificación TLS sigue activa."""
+INTERMEDIO = Path(os.environ.get("ESPEC_CACHE_DIR", Path(__file__).resolve().parent.parent / "cache")) / "tesoro" / "intermedio.pem"
+
+
+def _intermedio_valido(pem: str) -> bool:
+    """El intermedio solo vale si lo firma una raíz de certifi y está vigente (openssl verify). Así, lo que se baje del
+    campo AIA (por HTTP, sin cifrar) no puede meter en el almacén un certificado que no venga de una raíz de confianza."""
+    if "BEGIN CERTIFICATE" not in pem:
+        return False
+    with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False) as t:
+        t.write(pem)
+    r = subprocess.run(["openssl", "verify", "-CAfile", certifi.where(), t.name], capture_output=True, text=True)
+    os.unlink(t.name)
+    return r.returncode == 0 and r.stdout.strip().endswith("OK")
+
+
+def _bajar_intermedio(host: str) -> str:
+    """Intermedios que anuncia el certificado de `host` (campo AIA), solo los que verifica certifi; tres intentos por URL."""
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE  # solo para leer el certificado del servidor y su campo AIA
@@ -184,23 +198,54 @@ def _almacen_con_intermedio(host: str) -> str:
     with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False) as t:
         t.write(ssl.DER_cert_to_PEM_cert(der))
     txt = subprocess.run(["openssl", "x509", "-in", t.name, "-noout", "-text"], capture_output=True, text=True).stdout
+    os.unlink(t.name)
     extra = ""
     for u in re.findall(r"CA Issuers - URI:(\S+)", txt):
-        d = requests.get(u, timeout=30).content
-        extra += d.decode() if b"BEGIN CERTIFICATE" in d else ssl.DER_cert_to_PEM_cert(d)
+        for i in range(3):
+            try:
+                d = requests.get(u, timeout=30).content
+                pem = d.decode() if b"BEGIN CERTIFICATE" in d else ssl.DER_cert_to_PEM_cert(d)
+                if _intermedio_valido(pem):
+                    extra += pem
+                break
+            except (requests.RequestException, ValueError):
+                time.sleep(5 * (i + 1))
+    return extra
+
+
+def _almacen_con_intermedio(host: str, refrescar: bool = False) -> str:
+    """certifi + el intermedio de tesoro.es, que su servidor no envía. Se guarda en la caché
+    ($ESPEC_CACHE_DIR/tesoro/intermedio.pem) y se reutiliza mientras verifique: no se baja en cada pasada
+    (incidencia #159: el 10/12/2026 la descarga de www.cert.fnmt.es tardó más de 30 s y paró `letras`)."""
+    extra = ""
+    if not refrescar and INTERMEDIO.exists():
+        guardado = INTERMEDIO.read_text()
+        if _intermedio_valido(guardado):
+            extra = guardado
     if not extra:
-        raise DatosRaros("no se encuentra el certificado intermedio de tesoro.es")
+        extra = _bajar_intermedio(host)
+        if not extra:
+            raise DatosRaros(f"no se encuentra un certificado intermedio de {host} que verifique contra certifi")
+        INTERMEDIO.parent.mkdir(parents=True, exist_ok=True)
+        tmp = INTERMEDIO.with_suffix(".tmp")
+        tmp.write_text(extra)
+        os.replace(tmp, INTERMEDIO)
     with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False) as b:
         b.write(Path(certifi.where()).read_text() + "\n" + extra)
     return b.name
 
 
 def _get(s: requests.Session, url: str) -> requests.Response:
+    refrescado = False
     for i in range(3):
         try:
             r = s.get(url, timeout=90)
             if r.status_code == 200:
                 return r
+        except requests.exceptions.SSLError:
+            if not refrescado:  # el intermedio guardado ya no sirve (tesoro.es renovó su certificado): se baja otra vez
+                s.verify = _almacen_con_intermedio("www.tesoro.es", refrescar=True)
+                refrescado = True
         except requests.RequestException:
             pass
         time.sleep(10 * (i + 1))
