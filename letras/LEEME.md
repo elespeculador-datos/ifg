@@ -13,7 +13,10 @@ Letras en manos de personas físicas. Fuente: D. G. del Tesoro y Política Finan
   historico_subastas-xlsx (2001-2025; la fecha se toma del día y mes de la celda y del año de la hoja),
   Excel 04-xlsx (tenedores) y el PDF del calendario de cada año (enlace leído de la página del calendario).
 - tesoro.es no envía el certificado intermedio (FNMT): el script lo descarga del campo AIA y lo añade
-  a certifi. La verificación TLS sigue activa.
+  a certifi. La verificación TLS sigue activa. Desde el 11/12/2026 (incidencia #159), el intermedio solo entra si
+  lo firma una raíz de certifi (`openssl verify`), se guarda en `$ESPEC_CACHE_DIR/tesoro/intermedio.pem` y se
+  reutiliza mientras verifique, sin bajarlo en cada pasada; si tesoro.es renueva su certificado y la conexión falla
+  por TLS, se baja otra vez una sola vez. La descarga se intenta tres veces.
 - Condiciones del Tesoro: reproducción fiel, citando a la D. G. del Tesoro y Política Financiera; se
   permiten cálculos.
 
