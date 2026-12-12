@@ -57,4 +57,4 @@ No hay precios ni cotizaciones. La versión anterior (#48, rama `salidas-borrado
      - Puig, 2.744,5 M€, y Cox, 176,9 M€. Juntas dan los 1.559,5 M€ de OPS de 2024.
    - Siguen con «—» Fadesa y Cintra (2004): los comunicados están escaneados y no hay total de la CNMV con el que cuadrarlos. También falta la parte de venta de Digi.
    - 13 importes difieren en 1 M€ o más de los de la #48 (ver `trabajo/cnmv_salidas_trabajo.csv`). La página publica el de la CNMV y explica qué recoge.
-3. **Permiso expreso de Federico** para publicar.
+3. **Permiso expreso de Federico** para publicar: dado el 09/12/2026 (19:54). Revisión de Cumplimiento del 09/12 sobre la salida de la 1.2.0 con FIRDS de ese día: publicable; solo pedía corregir una mayúscula tras punto y coma en la nota de método (1.2.1).
