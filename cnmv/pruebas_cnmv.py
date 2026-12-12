@@ -275,6 +275,24 @@ def pruebas_clasificacion() -> None:
     bankinter = "Bankinter, S.A. informa de que el próximo 22 de enero de 2026 presentará los resultados económicos correspondientes al cierre del año 2025."
     ok(cn.periodo(bankinter, "2026-01-08") == "año 2025",
        "el año del periodo es el de los resultados, no el de la fecha del anuncio (Bankinter, OIR 38298)")
+    # Ejercicios partidos (aviso de Tecnología del 09/12/2026): un mismo periodo, una sola etiqueta, como la nombra la empresa
+    LOG, ITX = "ES0105027009", "ES0148396007"
+    partidos = [
+        (LOG, "La sociedad remite información financiera del primer semestre de 2025 - 2026", "1S 2026"),   # OIR 40567
+        (LOG, "La compañía publica sus resultados del primer semestre 2026", "1S 2026"),                     # OIR 40562
+        (LOG, "La sociedad remite información financiera del segundo semestre de 2025 - 2026", "2S 2026"),  # OIR 43528
+        (LOG, "La sociedad remite el Informe Financiero Anual del ejercicio 2026", "año 2026"),               # OIR 43524
+        (LOG, "La compañía publica su informe de resultados del ejercicio fiscal 2026", "año 2026"),         # OIR 43515
+        (ITX, "La sociedad remite información financiera del primer semestre de 2026 - 2027", "1S 2026"),   # OIR 42665
+        (ITX, "La sociedad remite información sobre resultados correspondientes al primer semestre del ejercicio 2026", "1S 2026"),
+        (ITX, "La sociedad remite el Informe Financiero Anual del ejercicio 2026", "año 2025"),               # OIR 39677
+        (ITX, "La sociedad remite información sobre resultados anuales correspondientes al ejercicio 2025", "año 2025"),
+        ("ES0144580Y14", "La sociedad remite información financiera del primer semestre de 2025 - 2026", "1S 2025"),  # sin regla: igual que antes
+        ("ES0144580Y14", "La sociedad remite el Informe Financiero Anual del ejercicio 2025", "año 2025"),
+    ]
+    for isin, texto, per in partidos:
+        ok(cn.periodo(texto, "2026-11-06", isin) == per, f"ejercicio partido ({isin}): «{texto[:55]}…» → {per} ({cn.periodo(texto, '2026-11-06', isin)})")
+    ok(cn.CLASIFICADOR == "2026-12-09", "versión del clasificador al día: la primera pasada reescribe las salidas")
     ok(cn.clasificar("Contratos de liquidez y contrapartida", "Información trimestral del contrato de liquidez") is None,
        "los contratos de liquidez siguen fuera")
     ok(cn.clasificar("Programas de recompra de acciones, estabilización y autocartera - Contratos de liquidez y contrapartida",
@@ -329,7 +347,7 @@ def pruebas_clasificacion() -> None:
     ok(añadidas == {("OIR", "43360"): ("resultados", "Resultados", "3T 2026"), ("IP", "3408"): ("resultados", "Resultados", "3T 2026"),
                     ("IP", "3409"): ("resultados", "Resultados", "3T 2026"), ("IP", "3372"): ("resultados", "Resultados", "3T 2026"),
                     ("OIR", "43515"): ("resultados", "Resultados", "año 2026"), ("OIR", "43516"): ("resultados", "Resultados", "año 2026"),
-                    ("OIR", "43524"): ("resultados", "Resultados", "año 2026"), ("OIR", "43528"): ("resultados", "Resultados", "2S 2025"),
+                    ("OIR", "43524"): ("resultados", "Resultados", "año 2026"), ("OIR", "43528"): ("resultados", "Resultados", "2S 2026"),   # 2S 2026 desde el 09/12: ejercicio partido de Logista
                     ("OIR", "43527"): ("resultados", "Fecha de resultados", "3T 2026"),
                     # 24/11/2026 (Tecnología): periodos abreviados, resultados sin la palabra y convocatorias
                     ("IP", "3371"): ("resultados", "Resultados", "3T 2026"), ("OIR", "43353"): ("resultados", "Resultados", "3T 2026"),

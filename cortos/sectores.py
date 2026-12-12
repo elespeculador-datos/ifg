@@ -7,12 +7,17 @@ Uso:
     tabla = sectores.cargar()                 # {isin: fila}
     sectores.sector_de("ES0173516115", tabla) # "energia-utilities"
     sectores.sin_sector(isines, tabla)        # ISIN que no están en la tabla (abren aviso, no incidencia)
+    sectores.sector_de_emisor(isin, nif, tabla)  # por el NIF del emisor si lo hay; si no, por el ISIN
+
+1.1.0 (09/12/2026): columna `nif` (el del emisor, tal como lo da la CNMV) y `sector_de_emisor`, para los indicadores
+que traen el NIF (directivos). Sirve cuando el ISIN de la operación no es el de la acción (bonos, derechos, ADR) o la
+CNMV lo registra mal (Enagás aparece como «ESO130960018», con O en lugar de cero; Naturhouse, con el ISIN de FCC).
 """
 
 import csv
 import os
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 RUTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sectores.csv")
 
 SECTORES = {
@@ -46,6 +51,28 @@ def sector_de(isin, tabla):
     """Clave del sector del ISIN, o 'sin-sector' si no está clasificado."""
     fila = tabla.get((isin or "").strip().upper())
     return fila["sector"] if fila else SIN_SECTOR
+
+
+_INDICES_NIF = {}
+
+
+def _por_nif(tabla):
+    """Índice {nif: fila} de la tabla (se calcula una vez por tabla)."""
+    clave = id(tabla)
+    if clave not in _INDICES_NIF:
+        indice = {}
+        for fila in tabla.values():
+            nif = (fila.get("nif") or "").strip().upper()
+            if nif:
+                indice.setdefault(nif, fila)
+        _INDICES_NIF[clave] = (tabla, indice)
+    return _INDICES_NIF[clave][1]
+
+
+def sector_de_emisor(isin, nif, tabla):
+    """Sector por el NIF del emisor si está en la tabla; si no, por el ISIN; si no, 'sin-sector'."""
+    fila = _por_nif(tabla).get((nif or "").strip().upper())
+    return fila["sector"] if fila else sector_de(isin, tabla)
 
 
 def nombre_sector(clave):

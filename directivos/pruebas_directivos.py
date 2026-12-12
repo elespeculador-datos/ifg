@@ -344,6 +344,12 @@ def prueba_calculo():
                    con_isin(op("2026-10-20", "compra", 800.0, nif="REP", registro="s4"), "ES0173516115")]
     res_s = d.calcular(ops_s, HOY, {})
     sec = {g["sector"]: g for g in res_s["sectores_13_semanas"]["sectores"]}
+    # 1.1.3 (09/12/2026): el sector sale del NIF del emisor si está en la tabla. Enagás, con el ISIN mal escrito por la
+    # CNMV («ESO…»), va a energía; con un NIF desconocido y un ISIN desconocido, a «sin sector».
+    ops_n = ops_s + [con_isin(op("2026-11-13", "compra", 1000.0, nif="A28294726", registro="s5"), "ESO130960018")]
+    sec_n = {g["sector"]: g for g in d.calcular(ops_n, HOY, {})["sectores_13_semanas"]["sectores"]}
+    ok(sec_n["energia-utilities"]["compras_n"] == 4 and sec_n["energia-utilities"]["empresas"] == 3,
+       f"sectores: Enagás con el ISIN mal escrito entra en energía por su NIF: {sec_n.get('energia-utilities')}")
     ok(sec["energia-utilities"]["compras_n"] == 3 and sec["energia-utilities"]["empresas"] == 2 and sec["energia-utilities"]["neto_eur"] == 8800.0, f"sectores: energía agrega Repsol e Iberdrola: {sec.get('energia-utilities')}")
     ok(sec["financiero-seguros"]["ventas_n"] == 1 and sec["financiero-seguros"]["neto_eur"] == -7000.0 and sec["financiero-seguros"]["proporcion_compras"] == 0.0, "sectores: financiero con una venta")
     ok("sin-sector" in sec and sec["sin-sector"]["compras_n"] == 13 and res_s["sectores_13_semanas"]["sin_sector"] == ["ES0000000000"], "sectores: el ISIN de relleno va a «sin sector» y se lista")

@@ -457,7 +457,13 @@ def actualizar(datos: Path = DATOS, limite: int = LIMITE, todos: bool = False, t
         sesion = requests.Session()
         texto_de = lambda canal, nreg, enlace: texto_comunicado(sesion, canal, int(nreg), enlace)  # noqa: E731
     nuevas, pendientes = [], 0
+    a_mano = set()
+    if COMPROBADOS.exists():
+        cm = pd.read_csv(COMPROBADOS, dtype=str, keep_default_na=False)
+        a_mano = set(zip(cm["canal"], cm["nreg"]))
     for _, c in com.iterrows():
+        if (c["canal"], c["nreg"]) in a_mano:   # comprobado a mano: no se descarga ni se relee
+            continue
         previa = hechas.get((c["canal"], c["nreg"]))
         intentos = int(previa.intentos or 0) if previa is not None else 0
         # se relee si el lector cambia o si el colector clasifica de otra forma el comunicado (de «Dividendo» a
@@ -482,7 +488,7 @@ def actualizar(datos: Path = DATOS, limite: int = LIMITE, todos: bool = False, t
                        **{k: ("" if r.get(k) is None else str(r.get(k))) for k in ("importe_bruto", "moneda", "fecha_ex", "fecha_registro", "fecha_pago")},
                        "extraccion": r["extraccion"], "intentos": str(intentos + 1), "enlace": c["enlace"], "lector": LECTOR})
     # un comunicado que el colector ya no clasifica como dividendo (Ferrovial, OIR 37412: una nota de resultados) sale
-    vigentes = set(zip(com["canal"], com["nreg"]))
+    vigentes = set(zip(com["canal"], com["nreg"])) | a_mano   # los comprobados a mano no «sobran»
     sobran = [(a, b) not in vigentes for a, b in zip(previas["canal"], previas["nreg"])]
     if nuevas or any(sobran):
         n = pd.DataFrame(nuevas, columns=COLUMNAS)
@@ -495,6 +501,7 @@ def actualizar(datos: Path = DATOS, limite: int = LIMITE, todos: bool = False, t
         tmp.replace(salida)
     else:
         todo = previas
+    todo = aplicar_comprobados(datos, todo, salida)
     resumen = todo["extraccion"].value_counts().to_dict() if len(todo) else {}
     if nuevas or pendientes:
         print(f"Dividendos de la CNMV: {len(nuevas)} comunicados leídos, {pendientes} pendientes para la pasada siguiente; "
@@ -506,6 +513,42 @@ def actualizar(datos: Path = DATOS, limite: int = LIMITE, todos: bool = False, t
 
 # --------------------------------------------------------------------------- dividendos anunciados en los resultados
 # Algunas empresas del IBEX 35 no envían a la CNMV un comunicado propio de dividendo: lo anuncian en su nota de
+# Dividendos comprobados a mano (09/12/2026): lista cerrada de comunicados que el lector no recorre (un dividendo
+# extraordinario dentro de la venta de TSB, en «operaciones corporativas») o que lee a medias, cada uno con la cita del
+# documento de la CNMV y la fecha de la comprobación. Sustituye la fila automática del mismo comunicado, o la añade, solo
+# si el comunicado está en el histórico de esta carpeta (ibex35.csv o comunicados.csv): así sirve igual para la salida
+# pública y para el relleno de pagos de la caché, sin duplicar filas entre las dos.
+COMPROBADOS = Path(__file__).resolve().parent / "dividendos_comprobados.csv"
+LECTOR_A_MANO = "a mano"
+
+
+def aplicar_comprobados(datos: Path, todo: pd.DataFrame, salida: Path, ruta: Path | None = None) -> pd.DataFrame:
+    ruta = COMPROBADOS if ruta is None else ruta
+    if not ruta.exists():
+        return todo
+    lista = pd.read_csv(ruta, dtype=str, keep_default_na=False)
+    presentes: set = set()
+    for nombre in ("ibex35.csv", "comunicados.csv"):
+        if (datos / nombre).exists():
+            d = pd.read_csv(datos / nombre, dtype=str, keep_default_na=False, usecols=["canal", "nreg"])
+            presentes |= set(zip(d["canal"], d["nreg"]))
+    filas = [{**{c: r[c] for c in COLUMNAS if c in r}, "intentos": "0", "lector": f"{LECTOR_A_MANO} {r['comprobado_el']}"}
+             for _, r in lista.iterrows() if (r["canal"], r["nreg"]) in presentes]
+    if not filas:
+        return todo
+    n = pd.DataFrame(filas, columns=COLUMNAS)
+    clave = set(zip(n["canal"], n["nreg"]))
+    resto = todo[[(a, b) not in clave for a, b in zip(todo["canal"], todo["nreg"])]] if len(todo) else todo
+    nuevo = pd.concat([resto, n], ignore_index=True).sort_values(["fecha_comunicado", "canal", "nreg"]).reset_index(drop=True)
+    if len(todo) and nuevo.astype(str).equals(todo.sort_values(["fecha_comunicado", "canal", "nreg"]).reset_index(drop=True).astype(str)):
+        return todo
+    datos.mkdir(parents=True, exist_ok=True)
+    tmp = salida.with_suffix(".csv.tmp")
+    nuevo.to_csv(tmp, index=False, quoting=csv.QUOTE_MINIMAL)
+    tmp.replace(salida)
+    return nuevo
+
+
 # resultados. Solo se leen las de la lista cerrada cnmv/dividendo_en_resultados.csv, cada una con el formato revisado
 # de su nota. Formato «pagos» (Inditex, OIR 39667 del 11/03/2026): «… propondrá a la Junta General de Accionistas un
 # dividendo de 1,75€ por acción … El dividendo se abonará en dos pagos iguales: El 4 mayo 2026 un pago de 0,875€ por

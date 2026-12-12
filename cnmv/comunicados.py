@@ -68,7 +68,7 @@ FICHAS = "https://elespeculador.com/ibex35/"
 # "https://datos.elespeculador.com/". Siempre termina en barra.
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/cnmv/"
 DIAS_CAJA = 60          # antigüedad máxima de lo que sale en los recuadros
-CLASIFICADOR = "2026-11-25"  # versión de las reglas de clasificar() y periodo() (la de Tecnología rehecha el 25/11/2026):
+CLASIFICADOR = "2026-12-09"  # versión de las reglas de clasificar() y periodo() (la de Tecnología rehecha el 25/11/2026):
                              # cambiarla con cada cambio de reglas; si no coincide con la de ultima.json, se reescribe todo
 POR_CAJA = 6            # entradas por recuadro
 COLUMNAS = ["canal", "nreg", "fecha", "emisor", "categoria", "texto", "enlace"]
@@ -581,9 +581,26 @@ PERIODOS = [(r"\b(primer|1er) trimestre\b|\b1t(\d\d)?\b|\bq1\b|\btres primeros m
             (r"\b(ejercicio|anuales?|anual)\b|\b12m(\d\d)?\b|\benero (a )?diciembre\b|\ba 31 (de diciembre|12)\b|\bresultados( (de|del|correspondientes?|a|al|ano|ejercicio))* 20\d\d\b|\bano 20\d\d\b", "año")]
 
 
-def periodo(texto: str, fecha: str) -> str:
+# Ejercicios partidos (aviso de Tecnología del 09/12/2026): los títulos que pone la CNMV («información financiera del
+# primer semestre de 2025 - 2026», «Informe Financiero Anual del ejercicio 2026») nombran el ejercicio por el año en que
+# acaba; cada empresa lo nombra a su manera, y la etiqueta sigue a la empresa para que un mismo periodo no salga con
+# dos años. Logista (octubre a septiembre) lo nombra por el año en que acaba («ejercicio fiscal 2026»); Inditex (febrero
+# a enero), por el año en que empieza («ejercicio 2025» acaba en enero de 2026).
+EJERCICIO_PARTIDO = {"ES0105027009": "fin", "ES0148396007": "inicio"}
+
+
+def periodo(texto: str, fecha: str, isin: str = "") -> str:
     t = _norm(texto).lower()
     anio = re.search(r"\b(20\d\d)\b", t)
+    regla = EJERCICIO_PARTIDO.get(isin)
+    if regla:
+        rango = next((m for m in re.finditer(r"\b(20\d\d) (20\d\d)\b", t) if int(m.group(2)) == int(m.group(1)) + 1), None)
+        ifa = re.search(r"\binforme financiero anual del ejercicio (20\d\d)\b", t)
+        if rango:
+            anio = re.search(r"(20\d\d)$" if regla == "fin" else r"^(20\d\d)", rango.group(0))
+        elif ifa and regla == "inicio":
+            t = t.replace(ifa.group(0), f"informe financiero anual del ejercicio {int(ifa.group(1)) - 1}")
+            anio = re.search(r"\b(20\d\d)\b", t)
     for patron, p in PERIODOS:
         m = re.search(patron, t)
         if m:
@@ -623,7 +640,7 @@ def clasificados(h: pd.DataFrame, e: pd.DataFrame) -> pd.DataFrame:
         if c is None:
             continue
         filas.append({**x._asdict(), "isin": emp["isin"], "empresa": emp["nombre"], "ficha": emp["ficha"], "caja": c[0],
-                      "etiqueta": c[1], "periodo": periodo(x.texto, x.fecha) if c[0] == "resultados" else ""})
+                      "etiqueta": c[1], "periodo": periodo(x.texto, x.fecha, emp["isin"]) if c[0] == "resultados" else ""})
     cols = COLUMNAS + ["isin", "empresa", "ficha", "caja", "etiqueta", "periodo", "grupo"]
     if not filas:
         return pd.DataFrame(columns=cols)
