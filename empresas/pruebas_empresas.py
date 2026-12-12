@@ -102,6 +102,10 @@ def fuentes(raiz: Path, cortos=True, directivos=True, accionistas=True, cnmv=Tru
             f"OIR,43005,2026-11-10T08:00:00,IBERDROLA S.A.,Programas de recompra,Finalización del Programa de Recompra y próxima reducción de capital,https://cnmv/oir/43005,{IBE},Iberdrola,iberdrola,recompras,Programa de recompra,,g14",
         ]
         escribe(raiz, "cnmv/datos/ibex35.csv", cab + "\n".join(filas) + "\n")
+        # 1.4.0: comunicados de las de fuera del IBEX 35 con ficha (CIE Automotive)
+        escribe(raiz, "cnmv/datos/fuera_ibex.csv", cab +
+                "OIR,43800,2026-10-28T08:00:00,\"CIE AUTOMOTIVE, S.A.\",Sobre negocio,Resultados del tercer trimestre,"
+                "https://cnmv/oir/43800,ES0105630315,CIE Automotive,cie-automotive,resultados,Resultados,3T 2026,g20\n")
         escribe(raiz, "cnmv/datos/ultima.json", json.dumps({"actualizado": "2026-11-18T19:07", "historico": {
             "IP": {"desde": "2025-10-10", "completo": True}, "OIR": {"desde": "2025-10-08", "completo": True}}}))
         escribe(raiz, "cnmv/datos/dividendos.csv",
@@ -131,13 +135,18 @@ with tempfile.TemporaryDirectory() as d:
     empresas.AVISOS.clear()
     fichas = empresas.generar(raiz, HOY)
     por = {f["isin"]: f for f in fichas}
-    ok(len(fichas) == 35 and REP in por and SAN in por, "Una ficha por empresa del IBEX 35 (35), aunque la fuente no tenga datos de alguna")
+    cie = por.get("ES0105630315", {})
+    ok(cie.get("ibex35") is False and [x["nreg"] for x in cie.get("registro_oficial", [])] == ["43800"] and por[REP]["ibex35"] is True,
+       "1.4.0: CIE Automotive, fuera del IBEX 35, con su registro oficial de cnmv/datos/fuera_ibex.csv")
+    ok(len(fichas) == 37 and sum(x["ibex35"] for x in fichas) == 35 and REP in por and SAN in por,
+       "Una ficha por empresa del IBEX 35 (35), aunque la fuente no tenga datos de alguna, más las 2 de fuera del índice con ficha")
     f = por[REP]
 
     # Contrato 1.0 (campos que lee la ficha de la web)
     campos = {"contrato", "empresa", "isin", "ficha", "actualizado", "registro_oficial", "dividendos", "cortos", "directivos", "accionistas",
               "recompra", "cuatro_fuerzas", "perfil", "eventos", "fuentes", "licencia", "aviso", "huella", "version",
-              "pagos_12m", "proximo_dividendo"}   # los dos últimos, añadidos en la 1.3.0 sin tocar los demás
+              "pagos_12m", "proximo_dividendo",   # añadidos en la 1.3.0 sin tocar los demás
+              "ibex35"}                           # añadido en la 1.4.0 (fichas «fuera del IBEX 35»)
     ok(set(f) == campos and f["contrato"] == "1.0", f"Contrato 1.0: exactamente los campos acordados ({sorted(set(f) ^ campos)})")
     ok(f["empresa"] == "Repsol" and f["ficha"] == "https://elespeculador.com/ibex35/repsol/", "Dirección real de la ficha: /ibex35/<ficha>/ (no /ibex-35/)")
     ok(all(x["ficha"].startswith("https://elespeculador.com/ibex35/") for x in fichas), "Las 35 fichas apuntan a /ibex35/")
@@ -244,13 +253,18 @@ with tempfile.TemporaryDirectory() as d:
     # Escritura, índice y registro de cambios
     salida = raiz / "empresas"
     res = empresas.escribir(fichas, HOY, salida)
-    ok(len(res["cambiadas"]) == 35 and res["eventos_cambia"] and res["cambios"] == 0 and not (salida / "cambios.csv").exists(),
-       "Primera escritura: 35 fichas; sin ficha anterior no hay cambios que anotar")
+    ok(len(res["cambiadas"]) == 37 and res["eventos_cambia"] and res["cambios"] == 0 and not (salida / "cambios.csv").exists(),
+       "Primera escritura: 37 fichas; sin ficha anterior no hay cambios que anotar")
     ev_json = json.loads((salida / "eventos.json").read_text(encoding="utf-8"))
-    ok(ev_json["n"] == len(ev_json["eventos"]) == sum(len(x["eventos"]) for x in fichas) and ev_json["desde"] == "2026-10-20" and ev_json["hasta"] == "2026-12-19", "eventos.json: recuento y ventana")
+    ok(not any(ev.get("isin") == "ES0105630315" or ev.get("empresa") == "CIE Automotive" for ev in ev_json["eventos"])
+       and any(e["empresa"] == "CIE Automotive" for e in por["ES0105630315"]["eventos"]) or not por["ES0105630315"]["eventos"],
+       "eventos.json es la agenda del IBEX 35: sin los eventos de CIE Automotive, que siguen en su ficha")
+    _ind = json.loads((salida / "indice.json").read_text(encoding="utf-8"))
+    ok({x["isin"]: x["ibex35"] for x in _ind["empresas"]}.get("ES0105630315") is False, "indice.json marca ibex35 = false en CIE Automotive")
+    ok(ev_json["n"] == len(ev_json["eventos"]) == sum(len(x["eventos"]) for x in fichas if x["ibex35"]) and ev_json["desde"] == "2026-10-20" and ev_json["hasta"] == "2026-12-19", "eventos.json: recuento y ventana")
     res2 = empresas.escribir(empresas.generar(raiz, date(2026, 11, 20), salida), date(2026, 11, 20), salida)
     indice = json.loads((salida / "indice.json").read_text(encoding="utf-8"))
-    ok(res2["cambiadas"] == [] and len(res2["iguales"]) == 35 and indice["comprobado"] == "2026-11-20" and indice["contrato"] == "1.0",
+    ok(res2["cambiadas"] == [] and len(res2["iguales"]) == 37 and indice["comprobado"] == "2026-11-20" and indice["contrato"] == "1.0",
        "Segunda pasada sin cambios: no se reescribe ninguna ficha, pero indice.json dice que se comprobó")
     ok(json.loads((salida / f"{REP}.json").read_text(encoding="utf-8"))["actualizado"] == "2026-11-19", "La ficha sin cambios conserva la fecha de su último cambio")
     fuentes(raiz, pct_a="0.70")
@@ -593,10 +607,11 @@ ok(empresas.pagos_12m(lista, hoy)["n"] == esperado == 2, f"Control con pandas de
 ok(empresas._eur(30100) == "30.100 €" and empresas._eur(None) == "—" and empresas._pct(0.5) == "0,50 %" and empresas._fecha_es("2026-11-06T08:59") == "06/11/2026", "Formatos de euros, porcentajes y fechas")
 ok(empresas._dia("2026-11-06T08:59:25") == "2026-11-06" and empresas._dia(None) == "" and empresas._num("") is None and empresas._num("1.5") == 1.5, "Utilidades de fecha y número")
 ok(empresas._num("nan") is None and empresas._num("inf") is None, "Sin NaN ni infinitos: el JSON es siempre válido")
-ok(len(empresas.universo()) == 35, "El universo del repositorio tiene 35 empresas")
-_isines = {u["isin"] for u in empresas.universo()}
-ok("ES0178165017" in _isines and "ES0105563003" not in _isines,
-   "1.3.4: el universo sigue a dividendos/ibex35.csv (entra Técnicas Reunidas el 21/12/2026; Acciona Energía, con alias en cnmv/empresas.csv, ya no)")
+_u = {u["isin"]: u for u in empresas.universo()}
+ok(len(_u) == 37 and sum(u["ibex35"] for u in _u.values()) == 35, "El universo del repositorio: las 35 del IBEX y 2 fuera del índice con ficha")
+ok(_u["ES0178165017"]["ibex35"] and not _u["ES0105563003"]["ibex35"] and not _u["ES0105630315"]["ibex35"]
+   and _u["ES0105630315"]["ficha"] == "cie-automotive",
+   "1.4.0: Técnicas Reunidas en el IBEX 35 desde el 21/12/2026; Acciona Energía y CIE Automotive, fuera, con su ficha")
 ok(empresas.es_entidad("Marshall Wace LLP") and empresas.es_entidad("Caisse de dépôt et placement du Québec") and not empresas.es_entidad("GARCIA PEREZ, JUAN"),
    "Regla de persona jurídica para tenedores de cortos")
 
