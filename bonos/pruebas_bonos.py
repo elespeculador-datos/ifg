@@ -343,8 +343,67 @@ def intermedio_tls(mod) -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def cadena_tls(mod) -> None:
+    """Incidencias #165 y #166 (14/12/2026): tesoro.es estrenó en noviembre un certificado de la jerarquía G2R de la FNMT
+    y ahora envía la cadena entera; su AIA lleva a una raíz G2R que no está en certifi y la 1.ª versión con caché paraba
+    la pasada. La sesión empieza con certifi solo y el intermedio queda de reserva para cuando falle el certificado."""
+    import certifi
+    import requests as rq
+
+    class R:
+        status_code = 200
+
+    class S:
+        def __init__(self, plan):
+            self.plan, self.verify, self.vistos = list(plan), None, []
+
+        def get(self, url, timeout=None):
+            self.vistos.append(self.verify)
+            if self.plan.pop(0) == "ssl":
+                raise rq.exceptions.SSLError("certificate verify failed")
+            return R()
+
+    antes = (mod._almacen_con_intermedio, mod._bajar_intermedio, mod.time.sleep)
+    llamadas = []
+    mod._almacen_con_intermedio = lambda host, refrescar=False: llamadas.append(refrescar) or f"almacen-{len(llamadas)}"
+    mod._bajar_intermedio = lambda host: llamadas.append("bajar") or ""
+    mod.time.sleep = lambda s: None
+    try:
+        s = mod.sesion()
+        ok(s.verify == certifi.where() and llamadas == [], "TLS: la sesión empieza con certifi solo, sin bajar nada")
+        f = S(["ok"]); f.verify = certifi.where()
+        ok(isinstance(mod._get(f, "u"), R) and llamadas == [] and f.verify == certifi.where(),
+           "TLS: con la cadena entera no se toca el intermedio")
+        f = S(["ssl", "ok"]); f.verify = certifi.where()
+        ok(isinstance(mod._get(f, "u"), R) and llamadas == [False] and f.vistos == [certifi.where(), "almacen-1"],
+           f"TLS: si certifi solo falla, se usa el intermedio de la caché ({llamadas}, {f.vistos})")
+        llamadas.clear()
+        f = S(["ssl", "ssl", "ok"]); f.verify = certifi.where()
+        ok(isinstance(mod._get(f, "u"), R) and llamadas == [False, True], f"TLS: y si vuelve a fallar, se baja otra vez ({llamadas})")
+        llamadas.clear()
+        f = S(["ssl", "ssl", "ssl"]); f.verify = certifi.where()
+        try:
+            mod._get(f, "u")
+            ok(False, "TLS: tres fallos de certificado tienen que parar")
+        except mod.DatosRaros:
+            ok(llamadas == [False, True], f"TLS: tres fallos de certificado paran la pasada ({llamadas})")
+
+        def sin_intermedio(host, refrescar=False):
+            raise mod.DatosRaros("no se encuentra un certificado intermedio")
+        mod._almacen_con_intermedio = sin_intermedio
+        f = S(["ssl"]); f.verify = certifi.where()
+        try:
+            mod._get(f, "u")
+            ok(False, "TLS: sin certifi ni intermedio válido tiene que parar")
+        except mod.DatosRaros as ex:
+            ok("intermedio" in str(ex), "TLS: sin certifi ni intermedio válido para con el motivo")
+    finally:
+        mod._almacen_con_intermedio, mod._bajar_intermedio, mod.time.sleep = antes
+
+
 if __name__ == "__main__":
     intermedio_tls(bonos)
+    cadena_tls(bonos)
     d = datos_simulados()
     ok([c["subasta"] for c in bonos.proximas_desde(d, "2026-11-18")[:3]] == ["2026-11-20", "2026-12-10", "2026-12-20"], "próximas desde el día de la pasada")
     ok(len(bonos.proximas_desde(d, "")) == 24, "sin fecha, todas")
