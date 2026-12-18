@@ -42,7 +42,7 @@ from pathlib import Path
 
 import requests
 
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 AQUI = Path(__file__).resolve().parent
 REGISTRO = AQUI / "registro.csv"
 DESCARTES = AQUI / "descartes.csv"
@@ -57,6 +57,9 @@ CAMPOS = ["empresa", "nombre_hoy", "isin", "anio", "tipo", "importe_meur", "impo
           "fuente_oferta", "primera_sesion", "fuente_primera_sesion", "estado", "fecha_exclusion", "motivo_exclusion",
           "fuente_exclusion", "notas"]
 PAGINA_WP = "https://elespeculador.com/salidas-a-bolsa-espana/"
+# Dirección pública de los datos abiertos. La web no enlaza a GitHub Pages (P10, 15/11/2026): este colector solo corre
+# en smpro-datos-1, que sirve los datos en datos.elespeculador.com; ESPEC_DATOS_BASE la cambia si hace falta.
+PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://datos.elespeculador.com/").rstrip("/") + "/salidas_bolsa/"
 AGENTE = "Mozilla/5.0 (compatible; datos-elespeculador/1.0; +https://elespeculador.com)"
 
 
@@ -274,7 +277,7 @@ def resumen(filas: list[dict], hoy: date) -> dict:
 
 
 def huella(filas: list[dict]) -> str:
-    base = {"version": VERSION, "filas": [[f[c] for c in CAMPOS] for f in filas]}
+    base = {"version": VERSION, "pages": PAGES, "filas": [[f[c] for c in CAMPOS] for f in filas]}
     return hashlib.sha256(json.dumps(base, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
 
 
@@ -328,6 +331,7 @@ def fragmento(filas: list[dict], res: dict, marca: str, fecha_pub: str, consulta
 {chr(10).join(filas_html)}
 </tbody></table></div>
 <p class="sb-nota">Solo cuentan las salidas al mercado principal con oferta pública de venta (OPV), de suscripción (OPS) o las dos; no las incorporaciones sin oferta (listings), las de BME Growth ni las cuotas participativas. El importe es el efectivo de la oferta que da la CNMV en su informe anual: según el caso incluye o no el green shoe y, en las ofertas internacionales, puede ser solo el tramo registrado en España. Cuando la CNMV no lo desglosa por empresa, el importe con asterisco es un cálculo propio con los comunicados de la oferta registrados en la CNMV (acciones colocadas por su precio, con el green shoe ejercido); «—», que no hay datos suficientes. La primera sesión es la fecha de inicio de negociación en la Bolsa de Madrid que registra FIRDS o, si FIRDS no la tiene, la fecha en que la CNMV registró la admisión de las acciones, que de 2002 a 2018 coincide con la de FIRDS en las 13 salidas que tienen las dos; «—», que falta confirmarla. El motivo de exclusión es el que da la CNMV.</p>
+<p>Descargar los datos: el registro completo, con la fuente de cada dato, en <a href="{PAGES}datos/salidas.csv">CSV</a>; las admisiones recientes en la Bolsa de Madrid que no cuentan como salida con oferta, con el motivo, en <a href="{PAGES}datos/descartes.csv">otro CSV</a>, y todo junto en la <a href="{PAGES}">página de datos</a>. Se pueden reutilizar citando la fuente: El Especulador, con datos de la CNMV y de ESMA.</p>
 <p class="has-small-font-size">Fuentes: CNMV, informes anuales sobre los mercados de valores 2000-2025 (anexos de ofertas públicas y de sociedades excluidas de cotización), registro de folletos de admisión y hechos relevantes; {firds_txt}. Elaboración: El Especulador; la información de los registros de ESMA se ha transformado y ESMA no respalda esta publicación. Datos actualizados el {_f(fecha_pub)}. Contenido informativo; no es una recomendación de inversión.</p>
 </div>
 <!-- salidas_bolsa:fin -->"""
@@ -339,7 +343,20 @@ def _atomico(ruta: Path, texto: str) -> None:
     fd, tmp = tempfile.mkstemp(dir=ruta.parent, prefix=f".{ruta.name}.")
     with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
         fh.write(texto)
+    # mkstemp crea el fichero con permisos 600 y nginx no podría servirlo: legible para todos, como los demás colectores.
+    os.chmod(tmp, 0o644)
     os.replace(tmp, ruta)
+
+
+def csv_descartes(texto: str) -> str:
+    """descartes.csv para los datos abiertos: isin, nombre y motivo, ordenado por nombre (ya validado por leer_descartes)."""
+    leer_descartes(texto)
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["isin", "nombre", "motivo"])
+    for f in sorted(csv.DictReader(io.StringIO(texto)), key=lambda f: (f.get("nombre") or "").lower()):
+        w.writerow([f["isin"], f.get("nombre") or "", f["motivo"]])
+    return buf.getvalue()
 
 
 def csv_salidas(filas: list[dict]) -> str:
@@ -352,7 +369,7 @@ def csv_salidas(filas: list[dict]) -> str:
 
 
 def escribir(filas: list[dict], res: dict, problemas: list[str], nuevas: list[dict] | None, firds: bool, hoy: date,
-             salida: Path, forzar: bool = False) -> bool:
+             salida: Path, forzar: bool = False, descartes_txt: str = "isin,nombre,motivo\n") -> bool:
     dd = salida / "datos"
     previo = dd / "ultima.json"
     try:
@@ -361,7 +378,7 @@ def escribir(filas: list[dict], res: dict, problemas: list[str], nuevas: list[di
         antes = {}
     nueva = huella(filas)
     cambia = antes.get("huella") != nueva
-    completos = all((salida / p).exists() for p in ("fragmento-wp.html", "index.html", "datos/salidas.csv"))
+    completos = all((salida / p).exists() for p in ("fragmento-wp.html", "index.html", "datos/salidas.csv", "datos/descartes.csv"))
     fecha_pub = hoy.isoformat() if cambia else antes.get("fecha_publicacion", hoy.isoformat())
     consultado = hoy.isoformat() if firds else antes.get("consultado", "")
     _atomico(previo, json.dumps({
@@ -373,10 +390,12 @@ def escribir(filas: list[dict], res: dict, problemas: list[str], nuevas: list[di
                        "información transformada, sin respaldo de ESMA (aviso legal de los registros). Elaboración de El "
                        "Especulador. Contenido informativo; no es asesoramiento financiero.",
         "pagina": PAGINA_WP,
+        "datos_abiertos": PAGES,
     }, ensure_ascii=False, indent=1))
     if not cambia and not forzar and completos:
         return False
     _atomico(dd / "salidas.csv", csv_salidas(filas))
+    _atomico(dd / "descartes.csv", csv_descartes(descartes_txt))
     frag = fragmento(filas, res, nueva, fecha_pub, consultado, bool(consultado))
     assert "$" not in frag and frag.count("<!-- salidas_bolsa:inicio") == 1 and frag.count("<!-- salidas_bolsa:fin -->") == 1
     _atomico(salida / "fragmento-wp.html", frag)
@@ -389,7 +408,7 @@ def escribir(filas: list[dict], res: dict, problemas: list[str], nuevas: list[di
 </head><body>
 <h1>Salidas a bolsa en España desde 2000</h1>
 {cuerpo}
-<p class="has-small-font-size">Página de datos de <a href="{PAGINA_WP}">El Especulador</a> · <a href="datos/salidas.csv">salidas.csv</a> · <a href="datos/ultima.json">ultima.json</a></p>
+<p class="has-small-font-size">Página de datos de <a href="{PAGINA_WP}">El Especulador</a> · <a href="datos/salidas.csv">salidas.csv</a> · <a href="datos/descartes.csv">descartes.csv</a> · <a href="datos/ultima.json">ultima.json</a></p>
 </body></html>
 """)
     return True
@@ -408,7 +427,8 @@ def main(argv: list[str] | None = None) -> int:
     hoy = a.hoy or datetime.now(timezone.utc).date()
     try:
         filas = leer_registro(a.registro.read_text(encoding="utf-8"), hoy)
-        descartes = leer_descartes(a.descartes.read_text(encoding="utf-8")) if a.descartes.exists() else {}
+        descartes_txt = a.descartes.read_text(encoding="utf-8") if a.descartes.exists() else "isin,nombre,motivo\n"
+        descartes = leer_descartes(descartes_txt)
     except (OSError, DatosRaros) as ex:
         print(f"ERROR  registro: {ex}")
         return 2
@@ -423,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     problemas = revisar(filas, estados, nuevas, descartes)
     res = resumen(filas, hoy)
-    cambio = escribir(filas, res, problemas, nuevas, not a.sin_red, hoy, a.salida, a.forzar)
+    cambio = escribir(filas, res, problemas, nuevas, not a.sin_red, hoy, a.salida, a.forzar, descartes_txt)
     print(f"salidas_bolsa {VERSION}: {res['salidas']} salidas, {res['admitidas']} admitidas, {res['excluidas']} excluidas; "
           f"{'salidas reescritas' if cambio else 'sin cambios'}; FIRDS {'consultado' if estados is not None else 'sin consultar'}.")
     for p in problemas:
