@@ -168,7 +168,9 @@ def _fecha_es(v: str, que: str) -> str:
 def sesion() -> requests.Session:
     s = requests.Session()
     s.headers.update(CAB)
-    s.verify = _almacen_con_intermedio("www.tesoro.es")
+    # Desde noviembre de 2026 (certificado nuevo de la FNMT, jerarquía G2R) tesoro.es envía la cadena entera y certifi
+    # basta. El intermedio de la caché o del campo AIA solo se usa si la conexión falla por el certificado (_get).
+    s.verify = certifi.where()
     return s
 
 
@@ -243,7 +245,11 @@ def _get(s: requests.Session, url: str) -> requests.Response:
             if r.status_code == 200:
                 return r
         except requests.exceptions.SSLError:
-            if not refrescado:  # el intermedio guardado ya no sirve (tesoro.es renovó su certificado): se baja otra vez
+            # 1.º, certifi solo; si falla, certifi + el intermedio de la caché (o del AIA); si vuelve a fallar, se baja
+            # el intermedio otra vez (tesoro.es renovó su certificado).
+            if s.verify == certifi.where():
+                s.verify = _almacen_con_intermedio("www.tesoro.es")
+            elif not refrescado:
                 s.verify = _almacen_con_intermedio("www.tesoro.es", refrescar=True)
                 refrescado = True
         except requests.RequestException:
