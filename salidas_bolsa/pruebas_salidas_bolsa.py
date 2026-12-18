@@ -26,6 +26,8 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
+import requests
+
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -213,8 +215,10 @@ class Sesion:
         self.vivos, self.nuevas, self.consultas = vivos, nuevas, []
     def get(self, url, params=None, timeout=None, headers=None):
         q = params["q"]
-        self.consultas.append(q)
-        if "mrkt_trdng_start_date:[" in q:
+        self.consultas.append((q, params.get("fq")))
+        if "mrkt_trdng_start_date:[" in q and "gnr_cfi_code" in q:
+            raise requests.HTTPError("504 Server Error: Gateway Time-out")  # como FIRDS desde el 17/12/2026
+        if "mrkt_trdng_start_date:[" in (params.get("fq") or ""):
             return Resp(self.nuevas)
         docs = []
         for isin, vivo in self.vivos.items():
@@ -233,12 +237,17 @@ s = Sesion({"ES0000000010": True, "ES0000000002": False},
            [{"isin": "ES0000000002", "mic": "XMAD", "gnr_full_name": "EPSILON", "mrkt_trdng_start_date": "2026-03-01T00:00:00Z"},
             {"isin": "ES0000000036", "mic": "XMAD", "gnr_full_name": "NUEVA SA", "mrkt_trdng_start_date": "2026-11-20T00:00:00Z"},
             {"isin": "ES0000000044", "mic": "XMAD", "gnr_full_name": "CAMBIO DE ISIN", "mrkt_trdng_start_date": "2026-10-01T00:00:00Z"},
-            {"isin": "ES0000000097", "mic": "CHIX", "gnr_full_name": "OTRO CENTRO", "mrkt_trdng_start_date": "2026-10-01T00:00:00Z"}])
+            {"isin": "ES0000000097", "mic": "CHIX", "gnr_full_name": "OTRO CENTRO", "mrkt_trdng_start_date": "2026-10-01T00:00:00Z"},
+            {"isin": "ES0000000051", "mic": "XMAD", "gnr_full_name": "FUERA DEL INTERVALO", "mrkt_trdng_start_date": "2025-12-30T00:00:00Z"}])
 est = sb.estado_firds(s, ["ES0000000010", "ES0000000002"])
 ok(est["ES0000000010"]["admitida"] and not est["ES0000000002"]["admitida"] and est["ES0000000002"]["fin"] == "2026-11-30",
    f"estado_firds simulado {est}")
 nv = sb.nuevas_firds(s, date(2026, 1, 1), HOY)
 ok([v["isin"] for v in nv] == ["ES0000000002", "ES0000000044", "ES0000000036"], f"nuevas_firds simulado {nv}")
+q_nuevas = [c for c in s.consultas if c[1]]
+ok(len(q_nuevas) == 1 and "mrkt_trdng_start_date" not in q_nuevas[0][0] and "gnr_cfi_code" in q_nuevas[0][0]
+   and q_nuevas[0][1] == f"mrkt_trdng_start_date:[2026-01-01T00:00:00Z TO {HOY.isoformat()}T23:59:59Z]",
+   f"nuevas_firds: el intervalo va como filtro (fq), no en q (FIRDS da 504): {s.consultas}")
 pr = sb.revisar(sim, est, nv, {"ES0000000044": "cambio de ISIN"})
 ok(len(pr) == 2 and "Épsilon" in pr[0] and "2026-11-30" in pr[0] and "NUEVA SA (ES0000000036)" in pr[1], f"revisar simulado {pr}")
 ok(sb.revisar(sim, None, None, {}) == [], "sin FIRDS no hay problemas")
