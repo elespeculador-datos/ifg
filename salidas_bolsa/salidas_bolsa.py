@@ -173,9 +173,11 @@ def motivo_corto(motivo: str) -> str:
 
 
 # --------------------------------------------------------------------------- FIRDS (ESMA)
-def _firds(sesion: requests.Session, q: str, filas: int = 500) -> list[dict]:
+def _firds(sesion: requests.Session, q: str, filas: int = 500, fq: str | None = None) -> list[dict]:
     params = {"q": q, "wt": "json", "rows": str(filas),
               "fl": "isin,mic,gnr_full_name,gnr_cfi_code,lei,mrkt_trdng_start_date,mrkt_trdng_trmination_date"}
+    if fq:
+        params["fq"] = fq
     ultimo = None
     for intento in range(3):
         try:
@@ -212,13 +214,17 @@ def estado_firds(sesion: requests.Session, isins: list[str]) -> dict[str, dict]:
 
 
 def nuevas_firds(sesion: requests.Session, desde: date, hasta: date) -> list[dict]:
-    q = (f"mic:{MIC} AND gnr_cfi_code:({' OR '.join(CFI_ACCIONES)}) AND "
-         f"mrkt_trdng_start_date:[{desde.isoformat()}T00:00:00Z TO {hasta.isoformat()}T23:59:59Z]")
+    # Desde el 17/12/2026, FIRDS devuelve 504 si el intervalo de fechas va en q junto a los códigos CFI; como filtro
+    # (fq) responde en menos de un segundo con el mismo resultado. El intervalo se vuelve a comprobar aquí.
+    q = f"mic:{MIC} AND gnr_cfi_code:({' OR '.join(CFI_ACCIONES)})"
+    fq = f"mrkt_trdng_start_date:[{desde.isoformat()}T00:00:00Z TO {hasta.isoformat()}T23:59:59Z]"
     vistas = {}
-    for d in _firds(sesion, q):
+    for d in _firds(sesion, q, fq=fq):
         if d.get("mic") != MIC or not d.get("isin"):
             continue
         ini = (d.get("mrkt_trdng_start_date") or "")[:10]
+        if not desde.isoformat() <= ini <= hasta.isoformat():
+            continue
         v = vistas.setdefault(d["isin"], {"isin": d["isin"], "nombre": d.get("gnr_full_name", ""), "inicio": ini,
                                           "lei": d.get("lei", "")})
         v["inicio"] = min(v["inicio"], ini) if v["inicio"] else ini
