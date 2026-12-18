@@ -401,9 +401,49 @@ def cadena_tls(mod) -> None:
         mod._almacen_con_intermedio, mod._bajar_intermedio, mod.time.sleep = antes
 
 
+def columna_del_tesoro(mod) -> None:
+    """Aviso de Tecnología del 16/12/2026: la tabla del Tesoro puso en su columna de 5 años la reapertura del 10/12 del
+    Bono 2,35 % de 2029, convocada a 3 años (BOE-A-2026-25722). corregir_columnas la lleva a 3 años y la página saca la
+    última de 5 años del CSV."""
+    def w(grupo, col, den, clase, cupon, fecha, vto, vr="", indexado=False, medio=3.0):
+        return {"grupo": grupo, "columna": col, "plazo": col, "denominacion": den, "clase": clase, "indexado": indexado,
+                "verde": False, "variable": False, "sindicada": False, "mas_de": False, "vida_residual": vr,
+                "cupon": cupon, "fecha": fecha, "vencimiento": vto, "medio": medio, "marginal": medio, "fuente": "web"}
+    web = [w("bonos", 3, "B 2,35%", "B", 2.35, "2026-10-15", "2029-03-31", medio=3.313),
+           w("bonos", 5, "B 2,35%", "B", 2.35, "2026-12-10", "2029-03-30", medio=3.091),
+           w("obligaciones", 10, "O 3,20% (VR 8a 11m)", "O", 3.2, "2026-11-19", "2035-10-31", vr="VR 8a 11m"),
+           w("obligaciones", 30, "O 3,95%", "O", 3.95, "2026-12-10", "2056-10-31"),
+           w("indexados", 5, "O€i 0,70% (VR 7a 1m)", "O", 0.7, "2026-11-05", "2033-11-30", vr="VR 7a 1m", indexado=True)]
+    avisos = mod.corregir_columnas(web)
+    ok(len(avisos) == 1 and web[1]["columna"] == 3 and web[1]["plazo"] == 3 and web[1]["vencimiento"] == "2029-03-31"
+       and web[0]["columna"] == 3, f"columna del Tesoro: la reapertura del 10/12 pasa a 3 años ({avisos})")
+    ok(all(x["columna"] == x["plazo"] for x in web[2:]) and [x["columna"] for x in web[2:]] == [10, 30, 5],
+       "columna del Tesoro: las demás no se tocan")
+    filas = [{**w("bonos", 5, "B 2,60%", "B", 2.6, "2026-11-19", "2031-05-31", medio=3.475), "activo": "B-5a"},
+             {**w("bonos", 5, "B 2,60%", "B", 2.6, "2026-10-15", "2031-05-31", medio=3.482), "activo": "B-5a"},
+             {**w("bonos", 5, "B 0,00%", "B", 0.0, "2026-11-19", "2031-01-31"), "activo": "B-5a", "sindicada": True}]
+    ult = mod.ultimas_por_columna(web, filas)
+    b = [(x["columna"], x["fecha"], x["denominacion"]) for x in ult if x["grupo"] == "bonos"]
+    ok(b == [(3, "2026-12-10", "B 2,35%"), (5, "2026-11-19", "B 2,60%")], f"columna del Tesoro: últimas de Bonos {b}")
+    ok([(x["grupo"], x["columna"]) for x in ult] == [("bonos", 3), ("bonos", 5), ("obligaciones", 10), ("obligaciones", 30),
+                                                    ("indexados", 5)], "columna del Tesoro: orden de la tabla")
+    # Sin la otra columna con el mismo valor, o con vida residual, no se corrige nada
+    solo = [w("bonos", 5, "B 2,35%", "B", 2.35, "2026-12-10", "2029-03-30")]
+    ok(mod.corregir_columnas(solo) == [] and solo[0]["columna"] == 5, "columna del Tesoro: sin pareja no se toca")
+    otro = [w("bonos", 3, "B 2,35%", "B", 2.35, "2026-10-15", "2029-03-31"),
+            w("bonos", 5, "B 2,35%", "B", 2.35, "2026-12-10", "2031-05-31")]
+    ok(mod.corregir_columnas(otro) == [] and otro[1]["columna"] == 5, "columna del Tesoro: otro vencimiento, otro valor")
+    vr = [w("obligaciones", 10, "O 3,20%", "O", 3.2, "2025-11-20", "2035-10-31"),
+          w("obligaciones", 15, "O 3,20% (VR 8a 11m)", "O", 3.2, "2026-11-19", "2035-10-31", vr="VR 8a 11m")]
+    ok(mod.corregir_columnas(vr) == [] and vr[1]["columna"] == 15, "columna del Tesoro: con vida residual no se toca")
+    ok(mod.ultimas_por_columna(web, []) and any("Sin subasta conocida" in a for a in mod.AVISOS),
+       "columna del Tesoro: columna vacía sin CSV, aviso")
+
+
 if __name__ == "__main__":
     intermedio_tls(bonos)
     cadena_tls(bonos)
+    columna_del_tesoro(bonos)
     d = datos_simulados()
     ok([c["subasta"] for c in bonos.proximas_desde(d, "2026-11-18")[:3]] == ["2026-11-20", "2026-12-10", "2026-12-20"], "próximas desde el día de la pasada")
     ok(len(bonos.proximas_desde(d, "")) == 24, "sin fecha, todas")

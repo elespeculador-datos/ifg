@@ -309,6 +309,71 @@ def leer_resultados(grupo: str, texto: str) -> list[dict]:
     return out
 
 
+def _vida(w: dict) -> float:
+    return (date.fromisoformat(w["vencimiento"]) - date.fromisoformat(w["fecha"])).days / 365.25
+
+
+def corregir_columnas(web: list[dict]) -> list[str]:
+    """Corrige la columna de una subasta que el Tesoro presenta en un plazo que no es el suyo.
+
+    Caso real (10/12/2026): la tabla de Bonos pone en la columna de 5 años la reapertura del Bono 2,35 % de 2029, que el
+    BOE convocó a 3 años y que la tabla ya tiene en su columna de 3 años (vencimiento 30/03/2029 en una y 31/03/2029 en
+    la otra). Solo se corrige si dos columnas del mismo grupo tienen el mismo valor (clase, indexación, cupón y
+    vencimiento a 7 días o menos, sin vida residual) y la vida de una no casa con su columna: esa pasa a la otra columna,
+    con el vencimiento de esta.
+    Devuelve los avisos."""
+    avisos = []
+    for w in web:
+        if w["vida_residual"]:
+            continue
+        for o in web:
+            if (o is w or o["grupo"] != w["grupo"] or o["columna"] == w["columna"] or o["vida_residual"]
+                    or o["clase"] != w["clase"] or o["indexado"] != w["indexado"] or o.get("cupon") is None
+                    or w.get("cupon") is None or abs(o["cupon"] - w["cupon"]) > 0.001
+                    or abs((date.fromisoformat(o["vencimiento"]) - date.fromisoformat(w["vencimiento"])).days) > 7):
+                continue
+            mal, bien = abs(_vida(w) - w["columna"]), abs(_vida(o) - o["columna"])
+            if mal > 1.5 and mal > bien and abs(_vida(w) - o["columna"]) < mal:
+                avisos.append(f"El Tesoro presenta en su columna de {w['columna']} años ({w['grupo']}) la subasta del "
+                              f"{w['fecha']} de {w['denominacion']} con vencimiento el {w['vencimiento']}, el mismo valor de "
+                              f"su columna de {o['columna']} años: se lleva a {o['columna']} años")
+                w["columna_tesoro_original"] = w["columna"]
+                w["columna"] = w["plazo"] = o["columna"]
+                w["vencimiento"] = o["vencimiento"]  # es el mismo valor: el vencimiento de su columna
+                break
+    return avisos
+
+
+GRUPO_CLASE = {"bonos": ("B", False), "obligaciones": ("O", False), "indexados": (None, True)}
+
+
+def ultimas_por_columna(web: list[dict], filas: list[dict]) -> list[dict]:
+    """La última subasta de cada columna del Tesoro para la página. Si una columna se ha quedado vacía al corregir
+    (corregir_columnas), su última subasta sale del CSV, con los datos que este tenga."""
+    columnas = []
+    for w in web:
+        c = (w["grupo"], w.get("columna_tesoro_original", w["columna"]))
+        if c not in columnas:
+            columnas.append(c)
+    out = []
+    for g, col in columnas:
+        vistas = [w for w in web if w["grupo"] == g and w["columna"] == col]
+        if vistas:
+            out.append(max(vistas, key=lambda w: w["fecha"]))
+            continue
+        clase, indexado = GRUPO_CLASE[g]
+        cand = [f for f in filas if f.get("plazo") == col and f["indexado"] == indexado and not f["sindicada"]
+                and (clase is None or f["clase"] == clase) and not f.get("verde") and not f.get("variable")
+                and f.get("vencimiento") and f.get("cupon") is not None]
+        if not cand:
+            AVISOS.append(f"Sin subasta conocida para la columna de {col} años ({g}): la fila no sale en la página")
+            continue
+        f = max(cand, key=lambda f: f["fecha"])
+        out.append({**f, "grupo": g, "columna": col, "vida_residual": f.get("vida_residual") or "",
+                    "denominacion": f.get("denominacion") or f.get("activo") or "", "fuente_fila": "csv"})
+    return sorted(out, key=lambda w: (list(GRUPO_CLASE).index(w["grupo"]), w["columna"]))
+
+
 def leer_en_emision(texto: str) -> list[dict]:
     tabla = next((x for x in re.findall(r"<table.*?</table>", texto, re.S) if "en emisi" in x and "Cup" in x), None)
     if not tabla:
@@ -976,6 +1041,7 @@ def main() -> int:
     web = []
     for grupo, url in URL_RESULTADOS.items():
         web += leer_resultados(grupo, _get(s, url).text)
+    AVISOS.extend(corregir_columnas(web))
     mensual = subastas_excel(_get(s, DOC + "11-xlsx").content, "mensual")
     historico = subastas_excel(_get(s, DOC + "historico_subastas-xlsx").content, "historico")
     if len(historico) < 1000 or len(mensual) < 20:
@@ -984,7 +1050,7 @@ def main() -> int:
     ult = max(f["fecha"] for f in filas)
     if (hoy - date.fromisoformat(ult)).days > 45:
         AVISOS.append(f"La última subasta de Bonos y Obligaciones leída es del {ult}")
-    datos = {"subastas": filas, "ultimas": web, "en_emision": leer_en_emision(_get(s, URL_EN_EMISION).text),
+    datos = {"subastas": filas, "ultimas": ultimas_por_columna(web, filas), "en_emision": leer_en_emision(_get(s, URL_EN_EMISION).text),
              "proximas": calendario(s, hoy), "tenedores": tenedores(_get(s, DOC + "05-xlsx").content),
              "control": control_json(control)}
     if not [c for c in datos["proximas"] if c["subasta"] >= hoy.isoformat()]:
