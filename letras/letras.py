@@ -15,8 +15,9 @@ Comprobaciones antes de publicar:
 - las cifras de la página web y las del Excel mensual deben coincidir cuando hablan de la misma subasta;
   si no coinciden, manda la página web (es la más reciente) y el flujo avisa.
 
-El servidor de tesoro.es no envía el certificado intermedio de su cadena TLS: se descarga el que anuncia
-el propio certificado (AIA, FNMT) y se añade al almacén de certifi. La verificación TLS sigue activa.
+TLS: desde noviembre de 2026 tesoro.es envía su cadena entera y basta con certifi. Si alguna vez vuelve a no enviar
+el certificado intermedio, se usa el de la caché o se descarga el que anuncia el propio certificado (AIA, FNMT),
+solo si verifica contra certifi, y se añade al almacén. La verificación TLS sigue siempre activa.
 
 Memoria y protección del CSV (desde el 23/11/2026, como en bonos/): la tabla de resultados del Tesoro solo enseña la
 última subasta de cada plazo y el Excel mensual tarda semanas en recoger las nuevas. Cada pasada lee su CSV anterior y
@@ -128,7 +129,9 @@ def _dec(x: str) -> float | None:
 def sesion() -> requests.Session:
     s = requests.Session()
     s.headers.update(CAB)
-    s.verify = _almacen_con_intermedio("www.tesoro.es")
+    # Desde noviembre de 2026 (certificado nuevo de la FNMT, jerarquía G2R) tesoro.es envía la cadena entera y certifi
+    # basta. El intermedio de la caché o del campo AIA solo se usa si la conexión falla por el certificado (_get).
+    s.verify = certifi.where()
     return s
 
 
@@ -203,7 +206,11 @@ def _get(s: requests.Session, url: str) -> requests.Response:
             if r.status_code == 200:
                 return r
         except requests.exceptions.SSLError:
-            if not refrescado:  # el intermedio guardado ya no sirve (tesoro.es renovó su certificado): se baja otra vez
+            # 1.º, certifi solo; si falla, certifi + el intermedio de la caché (o del AIA); si vuelve a fallar, se baja
+            # el intermedio otra vez (tesoro.es renovó su certificado).
+            if s.verify == certifi.where():
+                s.verify = _almacen_con_intermedio("www.tesoro.es")
+            elif not refrescado:
                 s.verify = _almacen_con_intermedio("www.tesoro.es", refrescar=True)
                 refrescado = True
         except requests.RequestException:

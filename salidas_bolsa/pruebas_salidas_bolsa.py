@@ -7,18 +7,26 @@
   4. Revisión con FIRDS simulado: admitida que FIRDS ya no tiene, acción nueva sin revisar, descartes.
   5. Línea de órdenes: --sin-red escribe todo, no reescribe sin cambios, --forzar sí; con FIRDS simulado, código 1
      si hay algo que curar.
+  6. Datos abiertos (1.3.0): ficheros legibles (644) aunque la umask sea 077; enlaces de descarga en el fragmento a
+     datos.elespeculador.com y nunca a GitHub Pages; ESPEC_DATOS_BASE cambia la dirección y la huella; descartes.csv
+     publicado, ordenado y validado.
 Uso: python3 salidas_bolsa/pruebas_salidas_bolsa.py
 """
 from __future__ import annotations
 
 import csv
+import importlib
 import io
 import json
+import os
 import re
+import stat
 import sys
 import tempfile
 from datetime import date
 from pathlib import Path
+
+import requests
 
 import pandas as pd
 
@@ -207,8 +215,10 @@ class Sesion:
         self.vivos, self.nuevas, self.consultas = vivos, nuevas, []
     def get(self, url, params=None, timeout=None, headers=None):
         q = params["q"]
-        self.consultas.append(q)
-        if "mrkt_trdng_start_date:[" in q:
+        self.consultas.append((q, params.get("fq")))
+        if "mrkt_trdng_start_date:[" in q and "gnr_cfi_code" in q:
+            raise requests.HTTPError("504 Server Error: Gateway Time-out")  # como FIRDS desde el 17/12/2026
+        if "mrkt_trdng_start_date:[" in (params.get("fq") or ""):
             return Resp(self.nuevas)
         docs = []
         for isin, vivo in self.vivos.items():
@@ -227,12 +237,17 @@ s = Sesion({"ES0000000010": True, "ES0000000002": False},
            [{"isin": "ES0000000002", "mic": "XMAD", "gnr_full_name": "EPSILON", "mrkt_trdng_start_date": "2026-03-01T00:00:00Z"},
             {"isin": "ES0000000036", "mic": "XMAD", "gnr_full_name": "NUEVA SA", "mrkt_trdng_start_date": "2026-11-20T00:00:00Z"},
             {"isin": "ES0000000044", "mic": "XMAD", "gnr_full_name": "CAMBIO DE ISIN", "mrkt_trdng_start_date": "2026-10-01T00:00:00Z"},
-            {"isin": "ES0000000097", "mic": "CHIX", "gnr_full_name": "OTRO CENTRO", "mrkt_trdng_start_date": "2026-10-01T00:00:00Z"}])
+            {"isin": "ES0000000097", "mic": "CHIX", "gnr_full_name": "OTRO CENTRO", "mrkt_trdng_start_date": "2026-10-01T00:00:00Z"},
+            {"isin": "ES0000000051", "mic": "XMAD", "gnr_full_name": "FUERA DEL INTERVALO", "mrkt_trdng_start_date": "2025-12-30T00:00:00Z"}])
 est = sb.estado_firds(s, ["ES0000000010", "ES0000000002"])
 ok(est["ES0000000010"]["admitida"] and not est["ES0000000002"]["admitida"] and est["ES0000000002"]["fin"] == "2026-11-30",
    f"estado_firds simulado {est}")
 nv = sb.nuevas_firds(s, date(2026, 1, 1), HOY)
 ok([v["isin"] for v in nv] == ["ES0000000002", "ES0000000044", "ES0000000036"], f"nuevas_firds simulado {nv}")
+q_nuevas = [c for c in s.consultas if c[1]]
+ok(len(q_nuevas) == 1 and "mrkt_trdng_start_date" not in q_nuevas[0][0] and "gnr_cfi_code" in q_nuevas[0][0]
+   and q_nuevas[0][1] == f"mrkt_trdng_start_date:[2026-01-01T00:00:00Z TO {HOY.isoformat()}T23:59:59Z]",
+   f"nuevas_firds: el intervalo va como filtro (fq), no en q (FIRDS da 504): {s.consultas}")
 pr = sb.revisar(sim, est, nv, {"ES0000000044": "cambio de ISIN"})
 ok(len(pr) == 2 and "Épsilon" in pr[0] and "2026-11-30" in pr[0] and "NUEVA SA (ES0000000036)" in pr[1], f"revisar simulado {pr}")
 ok(sb.revisar(sim, None, None, {}) == [], "sin FIRDS no hay problemas")
@@ -245,7 +260,7 @@ with tempfile.TemporaryDirectory() as d:
     sal = d / "salida"
     args = ["--salida", str(sal), "--registro", str(reg), "--descartes", str(d / "no-existe.csv"), "--hoy", "2026-12-02"]
     ok(sb.main(args + ["--sin-red"]) == 0, "--sin-red no termina en 0")
-    for p in ("fragmento-wp.html", "index.html", "datos/salidas.csv", "datos/ultima.json"):
+    for p in ("fragmento-wp.html", "index.html", "datos/salidas.csv", "datos/descartes.csv", "datos/ultima.json"):
         ok((sal / p).exists(), f"falta {p}")
     frag1 = (sal / "fragmento-wp.html").read_text(encoding="utf-8")
     ok(frag1.count("<!-- salidas_bolsa:inicio ") == 1 and frag1.count("<!-- salidas_bolsa:fin -->") == 1, "marcas en el fichero")
@@ -267,6 +282,63 @@ with tempfile.TemporaryDirectory() as d:
         sb.requests.Session = viejo
     reg.write_text(a_csv(SIM).replace("2006-05-10", "2006-05-40"), encoding="utf-8")
     ok(sb.main(args + ["--sin-red"]) == 2, "registro inválido no termina en 2")
+
+# ------------------------------------------------------------------ 6. datos abiertos (1.3.0)
+DESC = ("isin,nombre,motivo\n"
+        "ES0000000044,Zeta Nueva,cambio de ISIN\n"
+        "ES0000000036,Alfa Growth,\"Ya cotizaba en BME Growth, sin oferta\"\n")
+ok("datos.elespeculador.com/salidas_bolsa/" in sb.PAGES and "github" not in sb.PAGES, f"PAGES por defecto: {sb.PAGES}")
+frag6 = sb.fragmento(sim, r, h1, "2026-12-02", "2026-12-02", True)
+for ruta in ("datos/salidas.csv", "datos/descartes.csv"):
+    ok(f'href="https://datos.elespeculador.com/salidas_bolsa/{ruta}"' in frag6, f"falta el enlace a {ruta} en el fragmento")
+ok('href="https://datos.elespeculador.com/salidas_bolsa/"' in frag6, "falta el enlace a la página de datos")
+ok("github" not in frag6.lower(), "el fragmento enlaza a GitHub")
+ok(frag6.index("Descargar los datos") < frag6.index("<!-- salidas_bolsa:fin -->"), "las descargas quedan fuera de las marcas")
+ok(sb.csv_descartes(DESC).splitlines() == ["isin,nombre,motivo", "ES0000000036,Alfa Growth,\"Ya cotizaba en BME Growth, sin oferta\"",
+                                            "ES0000000044,Zeta Nueva,cambio de ISIN"], "descartes.csv ordenado por nombre")
+lanza(lambda: sb.csv_descartes("isin,nombre,motivo\nES000000004X,Mala,cambio\n"), "descartes.csv con ISIN inválido")
+reales = list(csv.DictReader(io.StringIO(sb.csv_descartes((AQUI / "descartes.csv").read_text(encoding="utf-8")))))
+ok(len(reales) == len(sb.leer_descartes((AQUI / "descartes.csv").read_text(encoding="utf-8"))) and all(f["nombre"] for f in reales),
+   "descartes.csv real: todas las filas, con nombre")
+viejo_env = os.environ.get("ESPEC_DATOS_BASE")
+os.environ["ESPEC_DATOS_BASE"] = "https://otro.ejemplo/"
+try:
+    sb2 = importlib.reload(sb)
+    ok(sb2.PAGES == "https://otro.ejemplo/salidas_bolsa/", f"ESPEC_DATOS_BASE no cambia PAGES: {sb2.PAGES}")
+    ok(sb2.huella(sim) != h1, "la huella no cambia con la dirección de los datos")
+    ok('href="https://otro.ejemplo/salidas_bolsa/datos/salidas.csv"' in sb2.fragmento(sim, r, h1, "2026-12-02", "2026-12-02", True),
+       "el fragmento no sigue a ESPEC_DATOS_BASE")
+finally:
+    if viejo_env is None:
+        os.environ.pop("ESPEC_DATOS_BASE", None)
+    else:
+        os.environ["ESPEC_DATOS_BASE"] = viejo_env
+    sb = importlib.reload(sb)
+ok(sb.huella(sim) == h1, "la huella no vuelve a la de antes")
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    reg = d / "registro.csv"
+    reg.write_text(a_csv(SIM), encoding="utf-8")
+    desc = d / "descartes.csv"
+    desc.write_text(DESC, encoding="utf-8")
+    sal = d / "salida"
+    args = ["--salida", str(sal), "--registro", str(reg), "--descartes", str(desc), "--hoy", "2026-12-02", "--sin-red"]
+    umask = os.umask(0o077)
+    try:
+        ok(sb.main(args) == 0, "con descartes, --sin-red no termina en 0")
+    finally:
+        os.umask(umask)
+    for p in ("fragmento-wp.html", "index.html", "datos/salidas.csv", "datos/descartes.csv", "datos/ultima.json"):
+        modo = stat.S_IMODE((sal / p).stat().st_mode)
+        ok(modo == 0o644, f"{p} con permisos {oct(modo)} (nginx no lo podría servir)")
+    ok((sal / "datos/descartes.csv").read_text(encoding="utf-8") == sb.csv_descartes(DESC), "descartes.csv publicado")
+    ok('href="datos/descartes.csv"' in (sal / "index.html").read_text(encoding="utf-8"), "index.html sin enlace a descartes.csv")
+    ok(json.loads((sal / "datos/ultima.json").read_text(encoding="utf-8"))["datos_abiertos"] == sb.PAGES, "ultima.json sin datos_abiertos")
+    (sal / "datos/descartes.csv").unlink()
+    mt = (sal / "fragmento-wp.html").stat().st_mtime_ns
+    ok(sb.main(args) == 0 and (sal / "datos/descartes.csv").exists(), "si falta descartes.csv no lo vuelve a escribir")
+    desc.write_text("isin,nombre,motivo\nES0000000044,Zeta,\n", encoding="utf-8")
+    ok(sb.main(args) == 2, "descartes.csv inválido no termina en 2")
 
 print(f"{N - len(FALLOS)}/{N} comprobaciones correctas")
 sys.exit(1 if FALLOS else 0)

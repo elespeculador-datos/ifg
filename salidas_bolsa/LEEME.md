@@ -31,7 +31,13 @@ No hay precios ni cotizaciones. La versión anterior (#48, rama `salidas-borrado
   - `fragmento-wp.html`, con las marcas `<!-- salidas_bolsa:inicio HUELLA -->` y `<!-- salidas_bolsa:fin -->`;
   - `index.html`;
   - `datos/salidas.csv`;
+  - `datos/descartes.csv` (desde la 1.3.0: las admisiones en XMAD que no son salidas con oferta, con el motivo);
   - `datos/ultima.json`.
+- **Datos abiertos** (1.3.0, 14/12/2026):
+  - El fragmento lleva los enlaces «Descargar los datos» a `ESPEC_DATOS_BASE` + `salidas_bolsa/`. Por defecto, `https://datos.elespeculador.com/salidas_bolsa/`: la web no enlaza a GitHub Pages (P10) y este colector solo corre en smpro-datos-1.
+  - Todos los ficheros se escriben con permisos 644, para que nginx los sirva (antes, `mkstemp` los dejaba en 600 y datos.elespeculador.com daba 403).
+  - La huella incluye la dirección de los datos: si cambia `ESPEC_DATOS_BASE`, cambian los enlaces y el fragmento se vuelve a escribir en WordPress.
+- **FIRDS, consulta de altas** (18/12/2026, sin cambio de versión ni de huella): el intervalo de fechas va como filtro (`fq`) y no dentro de `q`. Desde el 17/12, FIRDS daba 504 a la consulta con el intervalo y los códigos CFI juntos; con `fq` responde en menos de un segundo. El intervalo se vuelve a comprobar en el colector.
 - **Códigos de salida**: 0, correcto; 1, hay algo que curar; 2, registro inválido o FIRDS inaccesible.
 
 ## Pruebas
