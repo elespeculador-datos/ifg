@@ -48,7 +48,19 @@ def comprobar(e: pd.DataFrame, nombres: pd.DataFrame) -> tuple[list, list, list]
 
 
 def main() -> int:
-    e = cn.empresas_ibex(pd.Timestamp("2026-11-24"))
+    # Composición del 24/11 (la del fichero de nombres): Acciona Energía dentro; Técnicas Reunidas entra el 21/12/2026
+    actual, cn.IBEX35 = cn.IBEX35, PRUEBAS / "ibex35-hasta-2026-12-20.csv"
+    try:
+        e = cn.empresas_ibex(pd.Timestamp("2026-11-24"))
+    finally:
+        cn.IBEX35 = actual
+    # Desde el 21/12/2026: Técnicas Reunidas, con el nombre con el que firma en la CNMV (registros de cortos y directivos)
+    nueva = cn.empresas_ibex(pd.Timestamp("2026-12-21"))
+    ok(len(nueva) == 35 and "ES0178165017" in set(nueva["isin"]) and "ES0105563003" not in set(nueva["isin"]),
+       "composición del 21/12/2026: entra Técnicas Reunidas y sale Acciona Energía")
+    x = cn.identificar("TECNICAS REUNIDAS, S.A.", nueva)
+    ok(x is not None and x["isin"] == "ES0178165017" and x["ficha"] == "tecnicas-reunidas", "«TECNICAS REUNIDAS, S.A.» → Técnicas Reunidas")
+    ok(cn.identificar("CORPORACION ACCIONA ENERGIAS RENOVABLES, S.A.", nueva) is None, "Acciona Energía ya no se atribuye a nadie")
     nombres = pd.read_csv(PRUEBAS / "emisores-ibex-2026-11-24.csv", dtype=str, keep_default_na=False)
     ok(len(e) == 35, f"35 empresas en la composición ({len(e)})")
     ok(set(nombres["isin"]) == set(e["isin"]), "el fichero de nombres cubre exactamente las 35")

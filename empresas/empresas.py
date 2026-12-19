@@ -48,7 +48,7 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-VERSION = "1.3.3"
+VERSION = "1.3.4"
 CONTRATO = "1.0"          # cambia solo si cambian los campos que lee la ficha de la web
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/empresas/"
 WEB = "https://elespeculador.com"
@@ -163,10 +163,14 @@ def universo() -> list[dict]:
     """Empresas del IBEX 35 con su nombre corto y la ficha de la web (cnmv/empresas.csv); si falta, dividendos/ibex35.csv."""
     raiz = AQUI.parent
     ruta = raiz / "cnmv" / "empresas.csv"
+    ibex = raiz / "dividendos" / "ibex35.csv"
     if ruta.exists():
-        return [{"isin": r["isin"].strip(), "empresa": r["nombre"].strip(), "ficha": r["ficha"].strip()} for r in _csv(ruta)]
-    ruta = raiz / "dividendos" / "ibex35.csv"
-    return [{"isin": r["isin"].strip(), "empresa": r["nombre"].strip(), "ficha": ""} for r in _csv(ruta)]
+        # cnmv/empresas.csv guarda también los alias de las que salen del índice (Acciona Energía desde el 21/12/2026),
+        # como cnmv/comunicados.py: el universo son solo las que están hoy en dividendos/ibex35.csv (1.3.4).
+        miembros = {r["isin"].strip() for r in _csv(ibex)} if ibex.exists() else None
+        return [{"isin": r["isin"].strip(), "empresa": r["nombre"].strip(), "ficha": r["ficha"].strip()} for r in _csv(ruta)
+                if miembros is None or r["isin"].strip() in miembros]
+    return [{"isin": r["isin"].strip(), "empresa": r["nombre"].strip(), "ficha": ""} for r in _csv(ibex)]
 
 
 # --------------------------------------------------------------------------- lectores (una fuente cada uno)

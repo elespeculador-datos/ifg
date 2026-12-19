@@ -44,11 +44,12 @@ PAGINA_WP = "https://elespeculador.com/calendario-dividendos/"
 TOP_RENTABILIDAD = 15
 # Nombres cortos de BME que no se entienden fuera de su web
 NOMBRES = {"CASH": "PROSEGUR CASH"}
-# Composición del IBEX 35 (sin cambios desde el 22/07/2024, cuando Puig sustituyó a Meliá). Se revisa cada trimestre:
+# Composición del IBEX 35: desde el 21/12/2026, Técnicas Reunidas sustituye a Acciona Energía (Comité Asesor Técnico del
+# 10/12/2026; el cambio anterior fue el 22/07/2024, Puig por Meliá). Se revisa cada trimestre:
 # La composición se toma de BME (ListedCompanies, campo «indices»); este fichero es la reserva si BME
 # no responde o no da 35 valores. Pasada esta fecha, la reserva deja de valer.
 IBEX35 = Path(__file__).resolve().parent / "ibex35.csv"
-IBEX35_VALIDA_HASTA = "2026-12-20"
+IBEX35_VALIDA_HASTA = "2027-03-21"  # domingo anterior a los cambios que pueda decidir el Comité del 11/03/2027 (efectivos el 22/03)
 # Dirección pública de esta salida. Por defecto, GitHub Pages; en el servidor
 # smpro-datos-1, la variable de entorno ESPEC_DATOS_BASE vale
 # "https://datos.elespeculador.com/". Siempre termina en barra.

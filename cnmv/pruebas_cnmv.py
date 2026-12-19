@@ -27,6 +27,16 @@ from zoneinfo import ZoneInfo
 
 AQUI = Path(__file__).resolve().parent
 PRUEBAS = AQUI / "pruebas_cnmv"
+
+
+def ibex_de_entonces(dia: str):
+    """Empresas del IBEX 35 con la composición vigente hasta el 20/12/2026 (Acciona Energía dentro; Técnicas Reunidas
+    entra el 21/12/2026): las pruebas con datos reales de noviembre se comparan con lo que había entonces."""
+    actual, cn.IBEX35 = cn.IBEX35, PRUEBAS / "ibex35-hasta-2026-12-20.csv"
+    try:
+        return cn.empresas_ibex(pd.Timestamp(dia))
+    finally:
+        cn.IBEX35 = actual
 TMP = Path(tempfile.mkdtemp(prefix="pruebas_cnmv_"))
 os.environ["ESPEC_DATOS_DIR"] = str(TMP)
 sys.path.insert(0, str(AQUI))
@@ -336,7 +346,7 @@ def pruebas_clasificacion() -> None:
         ok(cn.clasificar(cat, texto) == ("recompras", "Programa de recompra"), f"recompra de acciones sigue dentro: «{texto[:50]}…»")
     # Con el histórico real del servidor: la clasificación del IBEX 35 es la misma que publicaba el servidor
     # (ibex35-servidor-2026-11-21.csv, código anterior) más las cuatro de «nueve primeros meses».
-    e = cn.empresas_ibex(pd.Timestamp("2026-11-21"))
+    e = ibex_de_entonces("2026-11-21")
     nuevo = cn.clasificados(historico_servidor(), e)
     antes = pd.read_csv(PRUEBAS / "ibex35-servidor-2026-11-21.csv", dtype=str, keep_default_na=False)
     clave = lambda d: {(r.canal, str(r.nreg)): (r.caja, r.etiqueta, r.periodo) for r in d.itertuples()}  # noqa: E731
@@ -516,7 +526,7 @@ def pruebas_paridad_y_bme() -> None:
        "los 13 comunicados que faltaban en el servidor son todos del 07/11 al 13/11 (el hueco sin colector)")
     h = pd.concat([historico_servidor(), pd.DataFrame(filas, columns=cn.COLUMNAS).astype(str)], ignore_index=True)
     h = h.sort_values(["fecha", "canal", "nreg"], ascending=False).reset_index(drop=True)
-    e = cn.empresas_ibex(pd.Timestamp("2026-11-21"))
+    e = ibex_de_entonces("2026-11-21")
     # Las 11 clasificaciones nuevas del 24/11 (resultados con periodo abreviado o sin la palabra) no estaban en la web
     # del 21/11: la paridad se mide sin ellas; que se añaden lo comprueba pruebas_clasificacion()
     nuevas_24_11 = {("IP", "3371"), ("OIR", "43353"), ("OIR", "43352"), ("OIR", "43347"), ("OIR", "43346"), ("OIR", "43405"),
