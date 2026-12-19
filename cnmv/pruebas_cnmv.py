@@ -581,6 +581,43 @@ def pruebas_paridad_y_bme() -> None:
     ok(cn.escribir(h, c, e, 0, False), "el ultima.json de antes de este cambio (sin «clasificador») también fuerza la reescritura")
 
 
+
+def pruebas_fuera_ibex() -> None:
+    """CIE Automotive y Acciona Energía (desde el 21/12/2026): ficha «fuera del IBEX 35» (Federico, 24/11; Tecnología,
+    11/12). Solo su bloque de ficha y datos/fuera_ibex.csv; ni recuadros, ni listados, ni ibex35.csv."""
+    actual, cn.IBEX35 = cn.IBEX35, PRUEBAS / "ibex35-hasta-2026-12-20.csv"
+    try:
+        ef_antes = cn.empresas_fuera(pd.Timestamp("2026-12-18"))
+    finally:
+        cn.IBEX35 = actual
+    ok(list(ef_antes["nombre"]) == ["CIE Automotive"], f"hasta el 20/12, fuera del IBEX 35 con ficha solo CIE ({list(ef_antes['nombre'])})")
+    hoy = pd.Timestamp("2026-12-21")
+    ef = cn.empresas_fuera(hoy)
+    e = cn.empresas_ibex(hoy)
+    ok(sorted(ef["nombre"]) == ["Acciona Energía", "CIE Automotive"] and not set(ef["isin"]) & set(e["isin"]) and len(e) == 35,
+       "desde el 21/12: Acciona Energía y CIE fuera, con ficha; ninguna de las dos en las 35")
+    h = historico_servidor()
+    c, cf = cn.clasificados(h, e), cn.clasificados(h, ef)
+    ok(len(cf) == 2 and set(cf["isin"]) == {"ES0105630315"} and not set(cf["isin"]) & set(c["isin"]),
+       f"comunicados reales de CIE (2) separados de los del IBEX 35 ({len(cf)})")
+    shutil.rmtree(cn.SALIDA, ignore_errors=True)
+    cn.ahora_madrid = lambda: datetime(2026, 12, 21, 9, 0, tzinfo=MADRID)
+    cn.escribir(h, c, e, 1, True, None, cf, ef)
+    j = json.loads((cn.DATOS / "ultima.json").read_text(encoding="utf-8"))
+    fuera = pd.read_csv(cn.DATOS / "fuera_ibex.csv", dtype=str)
+    dentro = pd.read_csv(cn.DATOS / "ibex35.csv", dtype=str)
+    ok(set(fuera["isin"]) == {"ES0105630315"} and not set(dentro["isin"]) & set(ef["isin"])
+       and set(j["fuera_ibex"]) == set(ef["isin"]) and j["comunicados_fuera_ibex_clasificados"] == 2,
+       "datos/fuera_ibex.csv lleva solo los de fuera, ibex35.csv ninguno, y ultima.json los cuenta")
+    cie = (cn.SALIDA / "empresas" / "cie-automotive.html").read_text(encoding="utf-8")
+    ok((cn.SALIDA / "empresas" / "acciona-energia.html").exists() and "ficha-cnmv:inicio cie-automotive" in cie
+       and all(f"nreg={n}" in cie for n in cf["nreg"]), "fichas de CIE y Acciona Energía escritas, la de CIE con sus comunicados")
+    recuadros = (cn.SALIDA / "cajas.html").read_text(encoding="utf-8") + "".join(
+        x.read_text(encoding="utf-8") for x in cn.SALIDA.glob("listado-*.html")) + (cn.SALIDA / "index.html").read_text(encoding="utf-8")
+    ok("CIE Automotive" not in recuadros and "Acciona Energía" not in recuadros,
+       "ni recuadros, ni listados, ni la página del IBEX 35 nombran a las de fuera")
+
+
 if __name__ == "__main__":
     try:
         pruebas_ficha()
@@ -589,6 +626,7 @@ if __name__ == "__main__":
         pruebas_clasificacion()
         pruebas_dividendos()
         pruebas_paridad_y_bme()
+        pruebas_fuera_ibex()
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
     if FALLOS:

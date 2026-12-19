@@ -471,6 +471,18 @@ def empresas_ibex(hoy: pd.Timestamp) -> pd.DataFrame:
     return e[e["isin"].isin(miembros)].reset_index(drop=True)
 
 
+def empresas_fuera(hoy: pd.Timestamp) -> pd.DataFrame:
+    """Empresas que salieron del IBEX 35 y cuya ficha sigue publicada como «fuera del IBEX 35» (columna `fuera_ibex` =
+    «si» de cnmv/empresas.csv): CIE Automotive y, desde el 21/12/2026, Acciona Energía (Federico, 24/11; Tecnología,
+    11/12). Solo su bloque de ficha (`empresas/<ficha>.html`) y `datos/fuera_ibex.csv`: nunca recuadros, listados,
+    `ibex35.csv` ni el calendario de dividendos. Una que vuelva al índice deja de contar aquí sola."""
+    miembros = set(pd.read_csv(IBEX35, dtype=str)["isin"])
+    e = pd.read_csv(EMPRESAS, dtype=str, keep_default_na=False)
+    if "fuera_ibex" not in e.columns:
+        return e.iloc[0:0]
+    return e[(e["fuera_ibex"].str.strip().str.lower() == "si") & ~e["isin"].isin(miembros)].reset_index(drop=True)
+
+
 def identificar(emisor: str, e: pd.DataFrame) -> pd.Series | None:
     n = _norm(emisor)
     for _, x in e.iterrows():
@@ -844,7 +856,8 @@ a{{color:#1f4e8c}} .pie{{color:#5b6675;font-size:.85rem;margin-top:2em}}
 """
 
 
-def escribir(h: pd.DataFrame, c: pd.DataFrame, e: pd.DataFrame, nuevos: int, forzar: bool, extra: dict | None = None) -> bool:
+def escribir(h: pd.DataFrame, c: pd.DataFrame, e: pd.DataFrame, nuevos: int, forzar: bool, extra: dict | None = None,
+             cf: pd.DataFrame | None = None, ef: pd.DataFrame | None = None) -> bool:
     """Reescribe si hay comunicados nuevos, si ha cambiado el día (los recuadros dependen de la fecha) o si ha cambiado
     la versión del clasificador (CLASIFICADOR): con reglas nuevas, el histórico se clasifica distinto aunque no llegue nada."""
     ahora = ahora_madrid()
@@ -867,11 +880,16 @@ def escribir(h: pd.DataFrame, c: pd.DataFrame, e: pd.DataFrame, nuevos: int, for
     assert "$" not in cajas
     (SALIDA / "cajas.html").write_text(cajas, encoding="utf-8")
     fichas(c, e, hoy, sello, inicio)
+    if ef is not None and cf is not None:  # fuera del IBEX 35: solo su ficha y su CSV
+        cf.to_csv(DATOS / "fuera_ibex.csv", index=False)
+        fichas(cf, ef, hoy, sello, inicio)
     (SALIDA / "index.html").write_text(pagina(c, hoy, sello), encoding="utf-8")
     (DATOS / "ultima.json").write_text(json.dumps({
         "actualizado": sello, "generado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "clasificador": CLASIFICADOR,
         "comunicados_leidos": int(len(h)), "comunicados_ibex35_clasificados": int(len(c)),
         "por_recuadro": {k: len(entradas(c, k, hoy)) for k, _, _ in CAJAS},
+        "fuera_ibex": {} if ef is None else {x["isin"]: x["nombre"] for x in ef.to_dict("records")},
+        "comunicados_fuera_ibex_clasificados": 0 if cf is None else int(len(cf)),
         "fuente": "CNMV, RSS de información privilegiada y otra información relevante, y ficha pública de cada comunicado por número de registro", "licencia": "Comunicados de la CNMV reproducidos fielmente (gratuitos en cnmv.es); clasificación y resumen de El Especulador con licencia CC BY 4.0",
         **(extra or {}),
     }, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -909,7 +927,9 @@ def main() -> int:
         extra["sin_respuesta"] = saltadas()
     e = empresas_ibex(pd.Timestamp(ahora_madrid().date()))
     c = clasificados(h, e)
-    if escribir(h, c, e, nuevos, args.forzar, extra):
+    ef = empresas_fuera(pd.Timestamp(ahora_madrid().date()))
+    cf = clasificados(h, ef)
+    if escribir(h, c, e, nuevos, args.forzar, extra, cf, ef):
         print(f"{nuevos} comunicados nuevos; {len(c)} del IBEX 35 clasificados en el histórico.")
     else:
         print(f"Sin comunicados nuevos en la CNMV ({len(h)} en el histórico): no se toca nada.")

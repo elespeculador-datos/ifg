@@ -48,7 +48,7 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-VERSION = "1.3.4"
+VERSION = "1.4.0"
 CONTRATO = "1.0"          # cambia solo si cambian los campos que lee la ficha de la web
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/empresas/"
 WEB = "https://elespeculador.com"
@@ -167,10 +167,17 @@ def universo() -> list[dict]:
     if ruta.exists():
         # cnmv/empresas.csv guarda también los alias de las que salen del índice (Acciona Energía desde el 21/12/2026),
         # como cnmv/comunicados.py: el universo son solo las que están hoy en dividendos/ibex35.csv (1.3.4).
+        # 1.4.0: y las que salieron con la ficha publicada como «fuera del IBEX 35» (columna `fuera_ibex` = «si»: CIE
+        # Automotive y Acciona Energía), con `ibex35` = False.
         miembros = {r["isin"].strip() for r in _csv(ibex)} if ibex.exists() else None
-        return [{"isin": r["isin"].strip(), "empresa": r["nombre"].strip(), "ficha": r["ficha"].strip()} for r in _csv(ruta)
-                if miembros is None or r["isin"].strip() in miembros]
-    return [{"isin": r["isin"].strip(), "empresa": r["nombre"].strip(), "ficha": ""} for r in _csv(ibex)]
+        out = []
+        for r in _csv(ruta):
+            isin = r["isin"].strip()
+            dentro = miembros is None or isin in miembros
+            if dentro or (r.get("fuera_ibex") or "").strip().lower() == "si":
+                out.append({"isin": isin, "empresa": r["nombre"].strip(), "ficha": r["ficha"].strip(), "ibex35": dentro})
+        return out
+    return [{"isin": r["isin"].strip(), "empresa": r["nombre"].strip(), "ficha": "", "ibex35": True} for r in _csv(ibex)]
 
 
 # --------------------------------------------------------------------------- lectores (una fuente cada uno)
@@ -299,7 +306,9 @@ def leer_cnmv(raiz: Path, hoy: date, pagos: Path | None = None) -> tuple[dict, d
         leidos = {(r["canal"], r["nreg"]): r for r in _csv(carpeta / "dividendos.csv")}
     por_isin: dict[str, dict] = {}
     titulos: dict[tuple[str, str], str] = {}
-    for r in _csv(carpeta / "ibex35.csv"):
+    # 1.4.0: los comunicados de las que están fuera del IBEX 35 con ficha (cnmv/datos/fuera_ibex.csv), igual que los demás
+    filas = _csv(carpeta / "ibex35.csv") + (_csv(carpeta / "fuera_ibex.csv") if (carpeta / "fuera_ibex.csv").exists() else [])
+    for r in filas:
         if not r.get("isin"):
             continue
         titulos[(r.get("canal", ""), r.get("nreg", ""))] = r.get("texto", "") or r.get("categoria", "")
@@ -666,6 +675,7 @@ def ficha(emp: dict, fuentes: dict, estados: dict, hoy: date, previa: dict | Non
     pf = (fuentes["perfil"].get(isin) or [None])[0]
     cuerpo = {
         "contrato": CONTRATO, "empresa": empresa, "isin": isin, "ficha": f"{FICHAS}{slug}/" if slug else None,
+        "ibex35": bool(emp.get("ibex35", True)),
         "registro_oficial": [{k: x[k] for k in ("fecha", "tipo", "titulo", "fuente", "enlace", "nreg", "grupo")} for x in (cn or {}).get("registro", [])],
         "dividendos": (cn or {}).get("dividendos", []),
         "cortos": None if estados["cortos"]["estado"] == "ausente" else {
@@ -862,7 +872,9 @@ def escribir(fichas: list[dict], hoy: date, salida: Path, forzar: bool = False) 
             if nuevo:
                 w.writeheader()
             w.writerows(registro)
-    todos = sorted((ev for f in fichas for ev in f["eventos"]), key=lambda e: (e["fecha"], e["empresa"], e["tipo"]), reverse=True)
+    # eventos.json es la agenda del IBEX 35: sin las que están fuera del índice (sus eventos siguen en su ficha)
+    todos = sorted((ev for f in fichas if f.get("ibex35", True) for ev in f["eventos"]),
+                   key=lambda e: (e["fecha"], e["empresa"], e["tipo"]), reverse=True)
     eventos = {"version": VERSION, "contrato": CONTRATO, "fecha": hoy.isoformat(), "desde": (hoy - timedelta(days=DIAS_EVENTOS)).isoformat(),
                "hasta": (hoy + timedelta(days=DIAS_EVENTOS)).isoformat(), "n": len(todos), "tipos": TIPOS_EVENTO, "eventos": todos}
     eventos["huella"] = huella_de(todos)
@@ -873,7 +885,7 @@ def escribir(fichas: list[dict], hoy: date, salida: Path, forzar: bool = False) 
     indice = {"version": VERSION, "contrato": CONTRATO, "comprobado": hoy.isoformat(),
               "generado": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "fuentes": fichas[0]["fuentes"] if fichas else {},
-              "empresas": [{"isin": f["isin"], "empresa": f["empresa"], "ficha": f["ficha"], "huella": f["huella"],
+              "empresas": [{"isin": f["isin"], "empresa": f["empresa"], "ficha": f["ficha"], "ibex35": f.get("ibex35", True), "huella": f["huella"],
                             "eventos": len(f["eventos"]), "json": f"{PAGES}{f['isin']}.json"} for f in sorted(fichas, key=lambda x: x["empresa"].lower())]}
     _escribir_json(salida / "indice.json", indice)
     if cambiadas or ev_cambia or not (salida / "index.html").exists() or forzar:
