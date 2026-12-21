@@ -240,9 +240,26 @@ try:
     with open(pub.REVISIONES, encoding="utf-8") as fh:
         comprobar(fh.read() == migrado, "migrar dos veces no cambia nada")
 
-    comprobar(pub.deriva_maxima_registrada() == 10.14,
-              "el récord de la versión en curso existe desde el primer día",
-              str(pub.deriva_maxima_registrada()))
+    # NO SE CLAVA LA CIFRA, y aquí está el motivo. Esta línea afirmaba
+    # «== 10.14», el récord que tenía el registro real el 27 de octubre de
+    # 2026. docs/revisiones.csv crece con cada publicación, así que la
+    # afirmación caducó sola: el 7 de diciembre el récord de la versión en
+    # curso era 28,15 y la prueba fallaba sin que el código hubiera cambiado.
+    # Es la misma patología que esta suite ya se anotó a sí misma en
+    # pruebas_0_10_0.py: una prueba no debe depender de lo que contenga un
+    # fichero de datos mutable.
+    #
+    # Lo que importa comprobar es la PROPIEDAD: que la función devuelve el
+    # mayor valor anotado bajo la versión en curso, y solo bajo ella. Eso se
+    # calcula del propio registro y vale cualquier día.
+    reg = pd.read_csv(pub.REVISIONES)
+    propias = reg[reg["version"].astype(str) == str(config.VERSION)]
+    esperado = round(float(propias["deriva_maxima"].abs().max()), 4)
+    obtenido = pub.deriva_maxima_registrada()
+    comprobar(obtenido == esperado,
+              "el récord es el mayor de las filas de la versión en curso",
+              f"obtenido {obtenido}, esperado {esperado}")
+
 
     # Una marca ilegible o sin zona horaria no se atribuye a ninguna versión.
     comprobar(pub.version_de_cada_ejecucion(["basura", "2026-10-20T03:00:00"])
