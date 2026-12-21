@@ -18,3 +18,6 @@ ESPEC_WP_USUARIO=
 ESPEC_WP_CLAVE=
 # Opcional: solo estos colectores, separados por comas (para encenderlo poco a poco). Vacío = todos los de servidor/paginas_wp.csv.
 ESPEC_WP_SOLO=
+# Opcional: fichero con el commit de producción (por defecto /etc/smpro/commit-produccion). Si existe y no está vacío,
+# ejecutar.sh ejecuta ese commit (que tiene que estar en main) en lugar de traer main en cada pasada.
+# SMPRO_COMMIT_PRODUCCION=/etc/smpro/commit-produccion
