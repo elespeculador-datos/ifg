@@ -6,6 +6,10 @@
 # Monta en una carpeta temporal un repositorio «origen» con un colector de prueba (demo/demo.py escribe su versión),
 # lo clona como haría el servidor y ejecuta ejecutar.sh con un entorno propio (sin GH_TOKEN: los avisos van al registro).
 set -u
+# Nunca hablar con GitHub desde las pruebas: sin token y con un repositorio inexistente, avisar.sh solo escribe en el
+# registro. (El 21/12/2026 una primera versión heredó el token de la sesión y abrió incidencias «demo» de verdad.)
+unset GH_TOKEN GITHUB_TOKEN
+export ESPEC_REPO_GH=prueba/no-existe
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
@@ -31,6 +35,7 @@ git clone -q "$T/origen.git" "$T/servidor"
 
 DATOS="$T/datos"; FIJ="$T/commit-produccion"
 cat > "$T/entorno" <<EOF
+GH_TOKEN=
 ESPEC_DATOS_DIR=$DATOS
 ESPEC_DATOS_BASE=https://datos.ejemplo/
 SMPRO_COMMIT_PRODUCCION=$FIJ
@@ -58,6 +63,7 @@ pasar; ok '[ "$(leida)" = v3 ]' "hash corto con espacios: pasa al commit nuevo (
 echo "no-es-un-hash" > "$FIJ"
 pasar; ok '[ "$(leida)" = v3 ]' "contenido inválido: sigue con el código actual"
 ok 'registro | grep -q "no es un hash de commit"' "contenido inválido: aviso en el registro"
+ok 'registro | grep -q "AVISO  sin GH_TOKEN"' "las pruebas no abren incidencias en GitHub"
 git -C "$T/trabajo" checkout -q -b otra && FUERA="$(version 9)" && git -C "$T/trabajo" push -q origin otra && git -C "$T/trabajo" checkout -q main
 git -C "$T/servidor" fetch -q origin otra   # el commit está en el clon, pero no en main
 echo "$FUERA" > "$FIJ"
