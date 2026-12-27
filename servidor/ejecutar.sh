@@ -6,7 +6,9 @@
 # Qué hace, en orden:
 #   1. carga el entorno (/etc/smpro/entorno o $SMPRO_ENTORNO): ESPEC_DATOS_DIR, ESPEC_DATOS_BASE, GH_TOKEN
 #      y, si el servidor usa un entorno virtual, SMPRO_PYTHON (el intérprete de ese entorno);
-#   2. trae main de GitHub con avance rápido (si el servidor tuviera commits propios, avisa y sigue con lo que hay);
+#   2. trae el código: si existe el fichero del commit de producción (/etc/smpro/commit-produccion o
+#      $SMPRO_COMMIT_PRODUCCION), ejecuta ese commit, que tiene que estar en main; si no existe, trae main con avance
+#      rápido, como siempre (si el servidor tuviera commits propios, avisa y sigue con lo que hay);
 #   3. ejecuta el colector escribiendo en $ESPEC_DATOS_DIR/<colector>, fuera del git;
 #   4. deja el estado de la pasada en $ESPEC_DATOS_DIR/estado/<colector>.json (público, para el Mapa de sistemas);
 #   5. si falla, abre o comenta la incidencia <colector>-fallido en GitHub (servidor/avisar.sh); si va bien, la cierra.
@@ -46,9 +48,36 @@ estado() {
 }
 
 cd "$REPO" || exit 2
-if ! git pull --ff-only --quiet origin main; then
-  echo "AVISO  git pull --ff-only ha fallado: el servidor no está en main limpio. Se ejecuta el código actual."
-  "$REPO/servidor/avisar.sh" "$COLECTOR" abrir "git pull --ff-only ha fallado en el servidor: hay commits locales o conflicto. Código ejecutado: $(git rev-parse --short HEAD)." || true
+# Commit de producción (decisión del 08/12/2026): Tecnología escribe en este fichero el commit que debe ejecutarse, y
+# fusionar en main deja de ser desplegar. Sin el fichero, todo sigue como antes (main en cada pasada).
+FIJADO="${SMPRO_COMMIT_PRODUCCION:-/etc/smpro/commit-produccion}"
+if [ -s "$FIJADO" ]; then
+  OBJETIVO="$(tr -d '[:space:]' < "$FIJADO")"
+  MOTIVO=""
+  if ! [[ "$OBJETIVO" =~ ^[0-9a-f]{7,40}$ ]]; then
+    MOTIVO="el contenido de $FIJADO no es un hash de commit"
+  elif ! git fetch --quiet origin main; then
+    MOTIVO="git fetch ha fallado"
+  elif ! git cat-file -e "$OBJETIVO^{commit}" 2>/dev/null; then
+    MOTIVO="el commit $OBJETIVO no existe en el repositorio"
+  elif ! git merge-base --is-ancestor "$OBJETIVO" origin/main; then
+    MOTIVO="el commit $OBJETIVO no está en main"
+  elif [ "$(git rev-parse HEAD)" != "$(git rev-parse "$OBJETIVO^{commit}")" ] && ! git checkout --quiet --detach "$OBJETIVO"; then
+    MOTIVO="git checkout del commit $OBJETIVO ha fallado"
+  fi
+  if [ -n "$MOTIVO" ]; then
+    echo "AVISO  commit de producción: $MOTIVO. Se ejecuta el código actual."
+    "$REPO/servidor/avisar.sh" "$COLECTOR" abrir "Commit de producción: $MOTIVO. Código ejecutado: $(git rev-parse --short HEAD)." || true
+  else
+    echo "commit de producción fijado en $FIJADO"
+  fi
+else
+  # Si una pasada anterior dejó el checkout fijado en un commit (HEAD separado), se vuelve a main antes de traerlo.
+  if ! git symbolic-ref -q HEAD >/dev/null; then git checkout --quiet main || true; fi
+  if ! git pull --ff-only --quiet origin main; then
+    echo "AVISO  git pull --ff-only ha fallado: el servidor no está en main limpio. Se ejecuta el código actual."
+    "$REPO/servidor/avisar.sh" "$COLECTOR" abrir "git pull --ff-only ha fallado en el servidor: hay commits locales o conflicto. Código ejecutado: $(git rev-parse --short HEAD)." || true
+  fi
 fi
 echo "código: $(git rev-parse --short HEAD) ($(git log -1 --format=%cd --date=short)) · intérprete: $PYTHON"
 
