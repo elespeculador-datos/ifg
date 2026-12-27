@@ -178,15 +178,18 @@ def _firds(sesion: requests.Session, q: str, filas: int = 500, fq: str | None = 
               "fl": "isin,mic,gnr_full_name,gnr_cfi_code,lei,mrkt_trdng_start_date,mrkt_trdng_trmination_date"}
     if fq:
         params["fq"] = fq
+    # FIRDS da 504 a ratos (21/12/2026 a las 06:50 UTC, la misma consulta que a las 08:15 respondía en 1 s): cuatro
+    # intentos con esperas de 15, 30 y 60 s, unos tres minutos en el peor caso.
     ultimo = None
-    for intento in range(3):
+    for intento in range(4):
         try:
             r = sesion.get(FIRDS, params=params, timeout=90, headers={"User-Agent": AGENTE})
             r.raise_for_status()
             return r.json()["response"]["docs"]
         except (requests.RequestException, ValueError, KeyError) as e:
             ultimo = e
-            time.sleep(5 * (intento + 1))
+            if intento < 3:
+                time.sleep(15 * 2 ** intento)
     raise ConnectionError(f"FIRDS no responde: {type(ultimo).__name__}: {ultimo}")
 
 
@@ -439,14 +442,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR  registro: {ex}")
         return 2
     estados = nuevas = None
+    sin_altas = None
     if not a.sin_red:
-        try:
-            with requests.Session() as s:
+        with requests.Session() as s:
+            try:
                 estados = estado_firds(s, [f["isin"] for f in filas if f["estado"] == "admitida"])
+            except ConnectionError as ex:
+                print(f"ERROR  {ex}")
+                return 2
+            # La búsqueda de altas nuevas solo sirve para curar el registro: si FIRDS no la contesta, la página se
+            # escribe igual (el estado de cada salida ya está comprobado) y la pasada termina con código 1 para avisar.
+            try:
                 nuevas = nuevas_firds(s, min(hoy - timedelta(days=DIAS_NUEVAS), date(hoy.year, 1, 1)), hoy)
-        except ConnectionError as ex:
-            print(f"ERROR  {ex}")
-            return 2
+            except ConnectionError as ex:
+                sin_altas = f"FIRDS no ha contestado a la búsqueda de altas nuevas ({ex}); se comprueba en la pasada siguiente"
     problemas = revisar(filas, estados, nuevas, descartes)
     res = resumen(filas, hoy)
     cambio = escribir(filas, res, problemas, nuevas, not a.sin_red, hoy, a.salida, a.forzar, descartes_txt)
@@ -454,7 +463,9 @@ def main(argv: list[str] | None = None) -> int:
           f"{'salidas reescritas' if cambio else 'sin cambios'}; FIRDS {'consultado' if estados is not None else 'sin consultar'}.")
     for p in problemas:
         print(f"CURAR  {p}")
-    return 1 if problemas else 0
+    if sin_altas:
+        print(f"AVISO  {sin_altas}")
+    return 1 if problemas or sin_altas else 0
 
 
 if __name__ == "__main__":

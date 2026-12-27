@@ -278,6 +278,38 @@ with tempfile.TemporaryDirectory() as d:
         sb.requests.Session = lambda: Sesion({"ES0000000010": True, "ES0000000002": False}, [])
         ok(sb.main(args) == 1, "con una admitida que FIRDS ya no tiene no termina en 1")
         ok(json.loads((sal / "datos/ultima.json").read_text(encoding="utf-8"))["problemas"], "ultima.json no guarda los problemas")
+
+        # 21/12/2026: FIRDS dio 504 a la búsqueda de altas (06:50 UTC) y la pasada no escribió nada (código 2).
+        class Sesion504(Sesion):
+            def __init__(self, caer):
+                super().__init__({"ES0000000010": True, "ES0000000002": True}, [])
+                self.caer = caer
+
+            def get(self, url, params=None, timeout=None, headers=None):
+                es_altas = "mrkt_trdng_start_date:[" in (params.get("fq") or "")
+                if (self.caer == "altas" and es_altas) or self.caer == "todo":
+                    self.consultas.append((params["q"], params.get("fq")))
+                    raise requests.HTTPError("504 Server Error: Gateway Time-out")
+                return super().get(url, params, timeout, headers)
+
+        esperas = []
+        viejo_sleep = sb.time.sleep
+        sb.time.sleep = esperas.append
+        try:
+            ses = Sesion504("altas")
+            sb.requests.Session = lambda: ses
+            (sal / "fragmento-wp.html").unlink()
+            ok(sb.main(args) == 1 and (sal / "fragmento-wp.html").exists(),
+               "si FIRDS no contesta a las altas, escribe la página y termina en 1")
+            ok(esperas == [15, 30, 60] and sum(1 for c in ses.consultas if c[1]) == 4,
+               f"altas: cuatro intentos con esperas de 15, 30 y 60 s ({esperas})")
+            u = json.loads((sal / "datos/ultima.json").read_text(encoding="utf-8"))
+            ok(u["firds_consultado"] and u["consultado"] == HOY.isoformat(), "con el estado de FIRDS al día, consultado = hoy")
+            esperas.clear()
+            sb.requests.Session = lambda: Sesion504("todo")
+            ok(sb.main(args) == 2, "si FIRDS no contesta al estado de las salidas, termina en 2 sin escribir")
+        finally:
+            sb.time.sleep = viejo_sleep
     finally:
         sb.requests.Session = viejo
     reg.write_text(a_csv(SIM).replace("2006-05-10", "2006-05-40"), encoding="utf-8")
