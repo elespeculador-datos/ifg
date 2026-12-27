@@ -113,9 +113,9 @@ MUNDO: dict[str, object] = {
     "bonos/ultima.json": {"fecha": "2026-12-22", "ultimas": [{"grupo": "bonos", "columna": 10, "medio": 9.9, "fecha": "2026-12-10", "vida_residual": ""},
                                                             {"grupo": "obligaciones", "columna": 10, "medio": 3.842, "fecha": "2026-11-19", "vida_residual": "VR 8a 11m"}],
                           "proximas": [{"subasta": "2026-12-10"}, {"subasta": "2027-01-07"}, {"subasta": "2027-01-21"}]},
-    "bonos/subastas_bonos_obligaciones.csv": [dict({"clase": "O", "plazo_anios": "10", "indexado": "0", "verde": "0", "tipo_variable": "0", "sindicacion": "0"}, fecha=f, rendimiento_medio=v, **x) for f, v, x in (
+    "bonos/subastas_bonos_obligaciones.csv": [dict({"clase": "O", "plazo_anios": "10", "indexado": "0", "verde": "0", "tipo_variable": "0", "sindicacion": "0", "cupon": "3.4"}, fecha=f, rendimiento_medio=v, **x) for f, v, x in (
         ("2026-10-01", 4.176, {}), ("2026-11-05", 3.9, {}), ("2026-11-05", 3.802, {}), ("2026-11-12", 1.0, {"indexado": "1"}), ("2026-11-13", 1.1, {"verde": "1"}), ("2026-11-14", 1.2, {"tipo_variable": "1"}),
-        ("2026-11-15", 1.3, {"sindicacion": "1"}), ("2026-11-16", 1.4, {"clase": "B"}), ("2026-11-17", 1.5, {"plazo_anios": "15"}), ("2026-11-18", "", {}), ("2026-11-19", 3.842, {}))],
+        ("2026-11-15", 1.3, {"sindicacion": "1"}), ("2026-11-16", 1.4, {"clase": "B"}), ("2026-11-17", 1.5, {"plazo_anios": "15"}), ("2026-11-18", "", {}), ("2026-11-19", 3.842, {"cupon": "3.2"}))],
     "directivos/ultima.json": {"version": "1.1.3", "huella": "ddd", "fecha": "2026-12-26", "semanas": 13, "percentil_proporcion": 56,
                                "actual": {"compras_n": C13, "ventas_n": V13, "proporcion_compras": round(100 * C13 / (C13 + V13), 1)}},
     "directivos/serie_semanal.csv": [{"semana": s, "compras_n": c, "ventas_n": v} for s, c, v in zip(SEM_DIR, COMPRAS, VENTAS)],
@@ -128,8 +128,8 @@ MUNDO: dict[str, object] = {
     "recompras/informes.csv": [{"empresa": "Delta Telecos", "estado": "leido", "lector": "1.0.1", "coincide": "1", "hasta": "2026-12-18", "fecha_comunicado": "2026-12-21"},
                                {"empresa": "Delta Telecos", "estado": "leido", "lector": "1.0.1", "coincide": "", "hasta": "2026-12-11", "fecha_comunicado": "2026-12-14"},
                                {"empresa": "Delta Telecos", "estado": "sin_filas", "lector": "1.1.0", "coincide": "", "hasta": "", "fecha_comunicado": "2026-12-22"}],
-    "cot/ultima.json": {"version": "1.1.0", "fecha": "2026-12-21", "mercados": {c: {"fecha": "2026-12-21", "indice_cot_3a": i, "tramo": t} for c, i, t in (
-        ("088691", 21.0, "corto"), ("084691", 0.0, "corto extremo"), ("067651", 0.4, "corto extremo"), ("023651", 17.2, "corto extremo"), ("099741", 1.0, "corto extremo"))}},
+    "cot/ultima.json": {"version": "1.1.0", "fecha": "2026-12-21", "mercados": {c: {"fecha": "2026-12-21", "indice_cot_3a": i, "percentil_3a": p, "tramo": t} for c, i, p, t in (
+        ("088691", 21.0, 20.9, "corto"), ("084691", 0.0, 0.6, "corto extremo"), ("067651", 0.4, 1.3, "corto extremo"), ("023651", 17.2, 7.7, "corto extremo"), ("099741", 1.0, 1.0, "corto extremo"))}},
     "expectativas/ultima.json": {"version": "1.0.2", "mes": "2026-10", "fichas": {"ES": {v: {"valor": x, "mes": "2026-10"} for v, x in (("C1020", 5.0), ("C1120", 4.0), ("C1220", 3.5))}}, "ipc": {"mes": "2026-10", "valor": 4.9}},
     "expectativas/serie.csv": [{"mes": m, "area": a, "variable": v, "valor": x} for m, a, v, x in (("2026-08", "ES", "C1120", 3.6), ("2026-09", "ES", "C1120", 3.8), ("2026-10", "ES", "C1120", 4.0), ("2026-10", "DE", "C1120", 3.0), ("2026-10", "ES", "C1020", 5.0))],
     "ciclo/ultima.json": {"version": "1.0.0", "fecha_publicacion": "2026-12-09", "zonas": {"ESP": {"mes": "2026-11", "valor": 99.3729, "encima_de_100": False, "sube": False, "fase": "enfriamiento", "meses_en_fase": 6}}},
@@ -212,12 +212,12 @@ ESPERADO = {
     "cortos": ("12", "posiciones en 5 empresas", None, "En la última semana, 6 recortes y 4 aumentos; entran 2 posiciones nuevas y salen 3.", "Publicación del 24/12/2026", "2027-01-03"),
     "estres": ("12", "sobre 100", ("Nivel bajo", "verde"), "En una escala de 0 a 100, más tranquilo que el 88 % de los días desde 1991.", "Dato del 18/12/2026", "2027-01-08"),
     "ahorro": ("−2,4", "% al año", ("Pierde", "rojo"), "Un depósito de hasta un año paga un 2,39 % de media; la inflación, un 4,9 %. Van 24 meses en negativo.", "Datos de octubre de 2026", "2027-02-08"),
-    "bonos": ("3,842", "% de media en la subasta", None, "4 puntos básicos más que en la subasta del 5 de noviembre. La próxima de Bonos y Obligaciones, el 7 de enero.", "Subasta del 19/11/2026", "2027-03-04"),
+    "bonos": ("3,842", "% de media en la subasta", None, "4 puntos básicos más que en la subasta del 5 de noviembre, de otra emisión. La próxima de Bonos y Obligaciones, el 7 de enero.", "Subasta del 19/11/2026", "2027-03-04"),
     "directivos": (str(round(100 * C13 / (C13 + V13))), "% son compras", None, f"{C13} compras y {V13} ventas en trece semanas, dentro de lo habitual desde 2025.", "Trece semanas hasta el 26/12/2026", "2027-01-05"),
     "divisas": (tj._s(_cesta()), "% en doce meses", None, f"Frente al euro: real brasileño, {tj._s(_var('BRL'))} %; peso mexicano, {tj._s(_var('MXN'))} %; lira turca, {tj._s(_var('TRY'))} %.", "Tipos del 24/12/2026", "2027-01-03"),
     "recompras": ("280,6", "millones de euros", ("Estimación", "neutro"), "Semana del 7 al 11 de diciembre, con compras de 8 empresas: 25,1 millones menos que la anterior.", "Semana del 7 al 11 de diciembre de 2026", "2027-01-15"),
     "cot": ("3 de 4", "en un extremo de tres años", None, "La posición neta en plata, petróleo WTI y gas natural está entre las más bajas de los últimos tres años. Un extremo puede durar meses.", "Posiciones del 21/12/2026", "2027-01-11"),
-    "expectativas": ("4,0", "% a doce meses", None, "Creen que la inflación del último año ha sido del 5,0 %; la oficial es del 4,9 %. A tres años esperan un 3,5 %.", "Encuesta de octubre de 2026", "2027-02-08"),
+    "expectativas": ("4,0", "% a doce meses", None, "Creen que la inflación del último año ha sido del 5,0 %; la oficial fue del 4,9 %. A tres años esperan un 3,5 %.", "Encuesta de octubre de 2026", "2027-02-08"),
     "ciclo": ("6", "meses en enfriamiento", None, "El indicador adelantado de la OCDE está por debajo de 100 y baja: 99,4 en noviembre.", "Dato de noviembre de 2026", "2027-02-13"),
     "nowcast": ("+0,64", "% trimestral", ("Estimación", "neutro"), "Van 3 estimaciones de la AIReF desde el 4 de noviembre, una con cada dato nuevo. El tercer trimestre: +0,7 %, según el INE.", "Actualizado el 23/12/2026", "2027-01-27"),
     "morosidad": ("2,50", "% del crédito", ("Nivel bajo", "verde"), "0,37 puntos menos que hace un año. Es la más baja desde julio de 2008.", "Dato de septiembre de 2026, publicado el 24/11/2026", "2027-02-02"),
@@ -242,7 +242,8 @@ g = DOCE["estres"]["grafico"]
 igual([p for p in g["puntos"]], [["2025-12-18", 0.02], ["2026-06-01", 0.11], ["2026-12-18", 0.0063]], "estres: un año de España, ni antes ni otros países")
 igual(sin(g["descripcion"]), "Indicador de estrés de España, último año. Empieza en 0,020 (18 dic. 2025) y acaba en 0,006 (18 dic. 2026). Máximo: 0,110 (1 jun. 2026). Mínimo: 0,006 (18 dic. 2026).", "descripción de una línea")
 igual([(x["texto"], x["corto"], x["valor"]) for x in DOCE["cortos"]["grafico"]["filas"]], [("Energía y utilities", "Energía", 2), ("Consumo, medios y ocio", "Consumo", 1), ("Tecnología y telecos", "Tecnología", 1)], "cortos: tres sectores, a igualdad el de más suma, sin «sin sector»")
-igual([(x["texto"], x["corto"], x["valor"]) for x in DOCE["cot"]["grafico"]["filas"]], [("Oro", "Oro", 21.0), ("Plata", "Plata", 0.0), ("Petróleo WTI", "Petróleo", 0.4), ("Gas natural", "Gas", 17.2)], "cot: las cuatro materias primas y nada más")
+igual([(x["texto"], x["corto"], x["valor"]) for x in DOCE["cot"]["grafico"]["filas"]], [("Oro", "Oro", 20.9), ("Plata", "Plata", 0.6), ("Petróleo WTI", "Petróleo", 1.3), ("Gas natural", "Gas", 7.7)], "cot: las cuatro materias primas, con su percentil y no con el índice COT")
+ok(all((x["valor"] <= 10) == (n in ("Plata", "Petróleo WTI", "Gas natural")) for x in DOCE["cot"]["grafico"]["filas"] for n in [x["texto"]]), "cot: las barras de las que están en un extremo quedan por debajo de las demás")
 ok(DOCE["cot"]["grafico"]["maximo"] == 100 and DOCE["cortos"]["grafico"]["maximo"] is None, "barras: el índice COT va sobre 100; las empresas, sobre el mayor")
 ok(len(DOCE["ahorro"]["grafico"]["puntos"]) == 60 and DOCE["ahorro"]["grafico"]["referencia"] == {"valor": 0, "texto": f"0{NB}%"}, "ahorro: cinco años y la raya del cero")
 ok(len(DOCE["morosidad"]["grafico"]["puntos"]) == 240 and len(DOCE["ciclo"]["grafico"]["puntos"]) == 60, "morosidad: veinte años; ciclo: cinco")
@@ -300,14 +301,16 @@ para("ahorro", con(ahorro__serie_csv=lambda f: [r for r in f if not (r["serie"] 
 ok("Van" not in hacer("ahorro", con(ahorro__ultima_json=lambda j: j["tipos"]["es_plazo_1a"].update(racha=None, racha_meses=None)))["lectura"], "ahorro: sin racha, no se inventa")
 
 
-def subasta(medio: float, vr: str = "VR 9a", proximas=()) -> dict:
-    return con(bonos__ultima_json=lambda j: (j["ultimas"][1].update(medio=medio, vida_residual=vr), fija(j, proximas=list(proximas)))[1], bonos__subastas_bonos_obligaciones_csv=lambda f: f[-1].update(rendimiento_medio=medio))
+def subasta(medio: float, vr: str = "VR 9a", proximas=(), cupon: str = "3.40") -> dict:
+    return con(bonos__ultima_json=lambda j: (j["ultimas"][1].update(medio=medio, vida_residual=vr), fija(j, proximas=list(proximas)))[1], bonos__subastas_bonos_obligaciones_csv=lambda f: f[-1].update(rendimiento_medio=medio, cupon=cupon))
 
 
 t = hacer("bonos", subasta(3.792))
 igual((sin(t["lectura"]), sin(t["nota"])), ("1 punto básico menos que en la subasta del 5 de noviembre.", "Al título subastado le quedaban 9 años de vida."), "bonos: un punto menos, sin próxima y con años enteros")
 t = hacer("bonos", subasta(3.803, ""))
 igual((sin(t["lectura"]), t["nota"]), ("Lo mismo que en la subasta del 5 de noviembre.", None), "bonos: igual que la anterior y sin vida residual")
+igual([sin(hacer("bonos", subasta(3.803, "", cupon=c))["lectura"]) for c in ("3.4", "", "3.25")], ["Lo mismo que en la subasta del 5 de noviembre."] * 2 + ["Lo mismo que en la subasta del 5 de noviembre, de otra emisión."],
+      "bonos: «de otra emisión» solo si el cupón es otro (3.4 y 3.40 son el mismo; sin cupón no se afirma)")
 ok("7 de enero" in sin(hacer("bonos", None, date(2027, 1, 7))["lectura"]) and "21 de enero" in sin(hacer("bonos", None, date(2027, 1, 8))["lectura"]), "bonos: la próxima subasta cuenta desde hoy")
 para("bonos", con(bonos__ultima_json=lambda j: j["ultimas"][1].update(fecha="2026-12-03")), "no es la del resumen", "bonos: resumen e histórico de subastas distintas")
 para("bonos", con(bonos__ultima_json=lambda j: fija(j, ultimas=j["ultimas"][:1])), "sin subasta de Obligaciones a 10 años", "bonos: sin la columna de 10 años")

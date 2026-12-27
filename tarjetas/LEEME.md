@@ -59,7 +59,8 @@ Cada indicador publica su página con su propio formato. Este módulo lee lo que
 - **Color por percentil**: verde por debajo de 50, ámbar de 50 a 90 y rojo desde 90, la misma regla del semáforo de la prima. **Color por signo**: el ahorro real, rojo si pierde y verde si gana. Donde no hay regla, no hay color: comprar, vender o estar en un extremo no es bueno ni malo.
 - **`vale`** es mayor que el hueco normal entre dos datos de cada fuente. Mayor hueco medido: 98 días entre subastas a 10 años (2009-2010), 16 entre actualizaciones de la AIReF, 5 entre tipos del BCE.
 - **Recompras, doce días**: una semana se enseña desde doce días después de su lunes. Con el calendario de pasadas (martes y jueves a las 08:30), a los diez días faltaba por comunicar el 12 % del importe de mediana y hasta el 34 %; a los quince, nada de mediana y como mucho el 6 % (35 semanas, 27/12/2026). Si hay informes que el lector nuevo tiene que releer, la línea empieza después del último.
-- **Bonos**: la columna de 10 años del Tesoro incluye títulos ya emitidos; cuando les queda menos vida, lo dice la nota.
+- **Bonos**: la columna de 10 años del Tesoro alterna emisiones y títulos ya emitidos. Cuando al título le queda menos vida, lo dice la nota; cuando la subasta anterior fue de otra emisión (otro cupón), lo dice la lectura.
+- **COT**: el colector marca un extremo por índice COT o por percentil. Las barras enseñan el percentil, que es lo que dice la frase («entre las más bajas de tres años»): el 21/12/2026 el gas estaba en un extremo con percentil 8 e índice 17, por encima del oro (21), que no lo estaba.
 - **PIB**: los datos del INE van con un decimal, como los publica; las estimaciones de la AIReF, con dos.
 
 ## Cuándo no sale la tarjeta nueva
@@ -74,7 +75,7 @@ Una entrada en `FICHAS`, una función que devuelva sus campos, su entrada en `FU
 
 ## Comprobaciones
 
-`python tarjetas/pruebas_tarjetas.py`: 214, sin red y con datos simulados. Cubren la tarjeta exacta de cada indicador, sus variantes (singulares, signos, extremos, cambios de año), lo que tiene que parar, la barrera de nombres y vocabulario y la pasada completa. Control con otra biblioteca: ventanas de trece semanas contra pandas y cesta de divisas contra numpy. 53 versiones estropeadas a propósito, todas detectadas.
+`python tarjetas/pruebas_tarjetas.py`: 216, sin red y con datos simulados. Cubren la tarjeta exacta de cada indicador, sus variantes (singulares, signos, extremos, cambios de año), lo que tiene que parar, la barrera de nombres y vocabulario y la pasada completa. Control con otra biblioteca: ventanas de trece semanas contra pandas y cesta de divisas contra numpy. 57 versiones estropeadas a propósito, todas detectadas.
 
 Con datos reales (27/12/2026, copia de lo publicado, con `cortos`, `cot` y `recompras` ya corregidos): doce de doce, código 0, 0,3 segundos. Las once cuya página no está pendiente de arreglo coinciden con ella cifra a cifra. Con los datos tal como estaban publicados salen diez: `cortos` y `recompras` se paran, y por eso van después de sus arreglos (PR #194 y #193).
 

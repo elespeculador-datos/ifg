@@ -65,7 +65,7 @@ FICHAS = {
     "recompras": {"nombre": "Recompras del IBEX 35", "pregunta": "¿Cuánto gastan en comprar sus propias acciones?", "enlace": "recompras-ibex-35/",
                   "fuente_texto": "Fuente: CNMV; importe estimado por El Especulador", "margen": 35},
     "cot": {"nombre": "Posición especulativa", "pregunta": "¿Cómo están los especuladores en materias primas?", "enlace": "posicionamiento-especulativo-cot/",
-            "fuente_texto": "Fuente: CFTC (informe COT); índice de El Especulador", "margen": 21},
+            "fuente_texto": "Fuente: CFTC (informe COT); cálculo de El Especulador", "margen": 21},
     "expectativas": {"nombre": "Inflación esperada", "pregunta": "¿Qué inflación esperan los hogares?", "enlace": "expectativas-de-los-hogares/",
                      "fuente_texto": "Fuente: BCE (encuesta CES) e INE", "margen": 100},
     "ciclo": {"nombre": "Reloj del ciclo", "pregunta": "¿En qué fase está la economía española?", "enlace": "reloj-del-ciclo-economico/",
@@ -312,18 +312,22 @@ def bonos(f: Fuentes, hoy: date) -> dict:
     filas = {}
     for r in f.csv("bonos", "subastas_bonos_obligaciones.csv"):   # si un día se subastan dos a 10 años, queda la última fila
         if r["clase"] == "O" and r["plazo_anios"] == "10" and r["rendimiento_medio"] and not any(r[c] == "1" for c in ("indexado", "verde", "tipo_variable", "sindicacion")):
-            filas[r["fecha"]] = float(r["rendimiento_medio"])
-    puntos = sorted(filas.items())[-36:]
+            filas[r["fecha"]] = (float(r["rendimiento_medio"]), r.get("cupon") or "")
+    serie = sorted(filas.items())[-36:]
+    puntos = [(x, v) for x, (v, _) in serie]
     grafico = linea("Tipo medio de las subastas de Obligaciones a 10 años", "%", puntos, 3, medio, 0.0006)
     if puntos[-1][0] != fecha.isoformat() or len(puntos) < 2:
         raise SinTarjeta("la última subasta del histórico no es la del resumen, o no hay anterior")
     dif, anterior = round((medio - puntos[-2][1]) * 100), _fecha(puntos[-2][0])
     clave = "Lo mismo" if dif == 0 else f"{_cuantos(abs(dif), 'punto básico', 'puntos básicos')} {'más' if dif > 0 else 'menos'}"
+    # La columna de 10 años del Tesoro alterna emisiones: comparar dos distintas mezcla el plazo con el tipo, y se avisa.
+    cupones = [c for _, (_, c) in serie[-2:]]
+    otra = ", de otra emisión" if all(cupones) and float(cupones[0]) != float(cupones[1]) else ""
     proxima = min((x["subasta"] for x in j.get("proximas") or [] if x["subasta"] >= hoy.isoformat()), default=None)
     m = re.search(r"VR (\d+)a(?: (\d+)m)?", str(u.get("vida_residual") or ""))
     vida = "" if not m else _cuantos(int(m[1]), "año", "años") + (f" y {_cuantos(int(m[2]), 'mes', 'meses')}" if m[2] and int(m[2]) else "")
     return {"cifra": _n(medio, 3), "valor": medio, "decimales": 3, "unidad": "% de media en la subasta", "unidad_corta": "% en la subasta", "estado": None,
-            "lectura": f"{clave} que en la subasta del {_dia(anterior)}." + (f" La próxima de Bonos y Obligaciones, el {_dia(_fecha(proxima))}." if proxima else ""),
+            "lectura": f"{clave} que en la subasta del {_dia(anterior)}{otra}." + (f" La próxima de Bonos y Obligaciones, el {_dia(_fecha(proxima))}." if proxima else ""),
             "destacado": clave, "nota": f"Al título subastado le quedaban {vida} de vida." if vida else None, "grafico": grafico,
             "fecha_dato": fecha.isoformat(), "fecha_texto": f"Subasta del {_dma(fecha)}", "vale_desde": fecha}
 
@@ -420,7 +424,8 @@ def cot(f: Fuentes, hoy: date) -> dict:
         m = j["mercados"].get(codigo)
         if m is None or m["fecha"] != j["fecha"]:
             raise SinTarjeta(f"sin informe del {j['fecha']} para {nombre}")
-        filas.append((_mayuscula(nombre), corto, _num(m["indice_cot_3a"], f"índice COT de {nombre}", 0, 100)))
+        # El percentil y no el índice COT: el gas estaba en un extremo por percentil (8) con un índice de 17, por encima del oro (21), que no lo está.
+        filas.append((_mayuscula(nombre), corto, _num(m["percentil_3a"], f"percentil de {nombre}", 0, 100)))
         (bajos if m["tramo"] == "corto extremo" else altos if m["tramo"] == "largo extremo" else []).append(nombre)
     n, todas = len(bajos) + len(altos), [x for _, x, _ in MATERIAS]
     if not n:
@@ -433,7 +438,7 @@ def cot(f: Fuentes, hoy: date) -> dict:
         lectura = f"La posición neta en {_lista(bajos or altos)} está {clave}. Un extremo puede durar meses."
     return {"cifra": f"{n} de {len(MATERIAS)}", "valor": n, "decimales": 0, "unidad": "en un extremo de tres años", "unidad_corta": "en un extremo", "estado": None,
             "lectura": lectura, "destacado": clave, "nota": "Posición neta: contratos comprados menos vendidos de los grandes especuladores en futuros de EE. UU.",
-            "grafico": barras("En su rango de tres años: 0, mínimo; 100, máximo", "índice de 0 a 100", filas, 0, j["fecha"], 100),
+            "grafico": barras("De cada 100 semanas, las que estuvo igual o más baja", "percentil de tres años", filas, 0, j["fecha"], 100),
             "fecha_dato": fecha.isoformat(), "fecha_texto": f"Posiciones del {_dma(fecha)}", "vale_desde": fecha}
 
 
@@ -446,7 +451,7 @@ def expectativas(f: Fuentes, hoy: date) -> dict:
     puntos = sorted((r["mes"], float(r["valor"])) for r in f.csv("expectativas", "serie.csv") if r["area"] == "ES" and r["variable"] == "C1120")
     ipc = j.get("ipc") or {}
     clave = f"A tres años esperan un {_n(tres)}{NB}%"
-    oficial = f"; la oficial es del {_n(_num(ipc['valor'], 'IPC', -10, 40))}{NB}%" if ipc.get("mes") == mes else ""
+    oficial = f"; la oficial fue del {_n(_num(ipc['valor'], 'IPC', -10, 40))}{NB}%" if ipc.get("mes") == mes else ""
     return {"cifra": _n(un_ano), "valor": un_ano, "decimales": 1, "unidad": "% a doce meses", "unidad_corta": "% a doce meses", "estado": None,
             "lectura": f"Creen que la inflación del último año ha sido del {_n(percibida)}{NB}%{oficial}. {clave}.", "destacado": clave,
             "nota": "Mediana de los hogares españoles que responden a la encuesta mensual del BCE.",
