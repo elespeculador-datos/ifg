@@ -15,6 +15,10 @@ Salidas en `--salida` (en el servidor, $ESPEC_DATOS_DIR/recompras/):
   datos/operaciones.csv    todas las filas diarias leídas (empresa, fecha, centro, acciones, precio)
   datos/semanal.csv        serie semanal del IBEX (acciones e importe estimado) desde la primera pasada
 
+Importes en euros: las filas en libras (IAG en Londres) se convierten con el tipo de referencia del BCE de cada día, que
+el colector `divisas` deja en `<datos>/divisas/datos/serie.csv`; las empresas que publican la tabla como imagen (BBVA)
+entran con la diferencia entre los importes acumulados que ellas mismas declaran en el texto (desde la versión 1.1.0).
+
 Lee el listado de comunicados de `--cnmv` (por defecto `<datos>/cnmv/datos/ibex35.csv`, donde `--datos` es la
 carpeta madre de `--salida`; admite una URL). `--local CARPETA` evita la red: toma `ibex35.csv` y un
 `<nreg>.txt` (texto de pdftotext) por comunicado de esa carpeta. Si no hay listado o no tiene comunicados de
@@ -37,13 +41,14 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import filas  # noqa: E402
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/recompras/"
 WEB = "https://elespeculador.com"
 CNMV = "https://www.cnmv.es"
@@ -52,16 +57,18 @@ PAUSA = 1.0
 MAX_INFORMES = 40
 VENTANA_DIAS = 45   # las filas de un informe son de las semanas anteriores al comunicado (siete sesiones, art. 2.3 del RD 2016/1052)
 INTENTOS_MAX = 3
-LECTOR = "1.0.1"   # lector de fechas: lo leído «sin filas» con otro lector (o sin anotar) se relee una vez
+LECTOR = "1.1.0"   # lector de tablas: lo leído con otro lector (o sin anotar) «sin filas» o sin coincidir con su total se relee una vez
 DIAS_SEMANA = 7
 DIAS_EN_CURSO = 45
+PCT_PRIMER_INFORME = 30.0   # tope del porcentaje ejecutado con que se da por bueno el primer informe de un tramo
+DIAS_TIPO = 7       # antigüedad máxima del tipo del BCE con que se convierte una compra en otra moneda
 SEMANAS_TABLA = 8
 SEMANAS_PERCENTIL = 52
 AVISOS: list[str] = []
 
 CAMPOS_INFORMES = ["nreg", "isin", "empresa", "fecha_comunicado", "titulo", "enlace", "documento", "estado", "intentos", "filas",
                    "acciones", "precio_medio", "moneda", "importe_estimado_eur", "desde", "hasta", "dias", "centros", "total_declarado",
-                   "coincide", "acciones_programa", "importe_programa_eur", "pct_programa", "pct_capital", "finalizado", "leido", "lector"]
+                   "coincide", "acciones_programa", "importe_programa_eur", "pct_programa", "pct_capital", "finalizado", "leido", "lector", "acumulado_eur"]
 CAMPOS_OPERACIONES = ["nreg", "isin", "empresa", "fecha", "centro", "operacion", "acciones", "precio", "moneda"]
 
 
@@ -135,16 +142,94 @@ def _con_contexto(plano: str, m: re.Match) -> bool:
     frase = plano[ini:fin if fin != -1 else m.end() + 120]
     return bool(CONTEXTO_PROGRAMA.search(frase))
 PCT_CAPITAL = re.compile(r"representan?\s+(?:aproximadamente\s+)?el\s+(\d{1,2}(?:[.,]\d{1,2})?)\s*%\s+del\s+capital\s+social", re.I)
-FINALIZADO = re.compile(r"(?:ha finalizado|finalizaci[óo]n del programa|programa\s+de\s+recompra\s+ha\s+(?:concluido|terminado))", re.I)
+# Fin del programa. Manda el título del comunicado; si no dice nada, el texto, y solo con frases que lo dan por hecho: los
+# avisos de un programa nuevo hablan de su «finalización» en condicional o citan la del programa anterior (Merlin, 22/12/2026).
+TITULO_FIN = re.compile(r" (?:finalizacion|finaliza|finalizad[oa]|terminacion|termina|terminad[oa]|conclusion|concluye|concluid[oa]|completad[oa]|"
+                        r"(?:fin|final)(?: del?)? programa) ")
+TITULO_FIN_TRAMO = re.compile(r" (?:finalizacion|finaliza|terminacion|conclusion|fin|final)(?: del?)?(?: la ejecucion del?)?(?: \w+)? tramo ")
+TITULO_INICIO = re.compile(r" (?:inicio|inicia|lanzamiento|lanza|aprobacion|aprueba|aprobado|terminos|reanudacion|reanuda|puesta en marcha|pone en marcha|nuevo programa) ")
+FIN_TEXTO = re.compile(r"programa[^.;]{0,90}?\bha\s+(?:quedado\s+)?finalizado\b|\bha\s+finalizado\s+la\s+ejecuci[óo]n\s+del\s+programa|"
+                       r"\bd(?:a|an|ar)\s+por\s+(?:finalizado|terminado|concluido)\s+el\s+programa|"
+                       r"\bcomunica(?:mos)?\s+la\s+finalizaci[óo]n\s+del\s+programa|programa[^.;]{0,60}?\bse\s+considera\s+finalizado|"
+                       r"programa[^.;]{0,60}?\bqueda\s+(?:\w+\s+){0,4}finalizado|\bse\s+produce\s+su\s+finalizaci[óo]n|"
+                       r"programa\s+de\s+recompra\s+ha\s+(?:concluido|terminado)|(?P<fin>\bse\s+pone\s+fin\s+a(?:l|\s+dicho)\s+programa)", re.I)
+ALCANZADO = re.compile(r"alcanzado\s+(?:el\s+importe|la\s+inversi[óo]n)(?:\s+monetari[oa])?\s+m[áa]xim[oa]", re.I)
+
+
+def _llano(t: str) -> str:
+    """Minúsculas, sin tildes ni signos, con un espacio a cada lado: para buscar palabras enteras."""
+    t = "".join(c for c in unicodedata.normalize("NFKD", t or "") if not unicodedata.combining(c)).lower()
+    return " " + re.sub(r"[^a-z0-9]+", " ", t).strip() + " "
+
+
+def fin_en_titulo(titulo: str) -> bool | None:
+    """True si el título dice que el programa ha terminado, False si anuncia uno, None si no dice ni lo uno ni lo otro."""
+    t = _llano(titulo)
+    if TITULO_FIN.search(t) and not TITULO_FIN_TRAMO.search(t):
+        return True
+    return False if TITULO_INICIO.search(t) else None
+
+
+def programa_terminado(titulo: str, texto: str) -> bool:
+    """El comunicado da por terminado el programa: por el título o, si calla, por una frase del texto que lo dé por hecho y no
+    hable de un tramo (terminar un tramo no es terminar el programa)."""
+    dice = fin_en_titulo(titulo)
+    if dice is not None:
+        return dice
+    plano = re.sub(r"\s+", " ", texto or "")
+    for m in FIN_TEXTO.finditer(plano):
+        frase = plano[max(plano.rfind(". ", 0, m.end()) + 1, 0):m.end()]
+        if m.group("fin") or not re.search(r"\btramo\b", frase, re.I):
+            return True
+    return False
+
+
+# --------------------------------------------------------------------------- tabla como imagen: periodo y acumulado declarados
+MES = {"enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6, "julio": 7, "agosto": 8, "septiembre": 9, "setiembre": 9,
+       "octubre": 10, "noviembre": 11, "diciembre": 12}
+PERIODO = re.compile(r"entre\s+el\s+(\d{1,2})(?:\s+de\s+([a-z]+))?(?:\s+de\s+(\d{4}))?\s+y\s+el\s+(\d{1,2})\s+de\s+([a-z]+)\s+de\s+(\d{4})", re.I)
+UN_DIA = re.compile(r"\bel\s+(\d{1,2})\s+de\s+([a-z]+)(?:\s+de\s+(\d{4}))?\s*[:(]", re.I)
+ACUMULADO = re.compile(r"acciones\s+(?:compradas|adquiridas)\s+hasta\s+la\s+fecha[^.]{0,200}?\basciende\s+a\s+([\d.]+(?:,\d{1,2})?)\s*(?:euros|€)", re.I)
+MAXIMO_ALCANZADO = re.compile(r"alcanzado\s+el\s+importe\s+monetario\s+m[áa]ximo\s+de\s+([\d.]+(?:,\d{1,2})?)\s*(millones\s+de\s+)?(?:euros|€)", re.I)
+
+
+def acumulado_declarado(texto: str, fecha_comunicado: date | None = None) -> dict | None:
+    """Importe de las acciones compradas hasta la fecha y periodo del informe, cuando el texto declara los dos. El último
+    informe de un tramo no da el acumulado, sino que se ha alcanzado el importe máximo: vale lo mismo. None si falta algo."""
+    plano = re.sub(r"\s+", " ", texto or "")
+    a = ACUMULADO.search(plano)
+    m = None if a else MAXIMO_ALCANZADO.search(plano)
+    if not a and not m:
+        return None
+    acumulado = _num_es(a.group(1)) if a else _num_es(m.group(1)) * (1e6 if m.group(2) else 1)
+    i = plano.lower().find("siguientes operaciones")
+    cola = plano[i:] if i >= 0 else plano
+    try:
+        if p := PERIODO.search(cola):
+            d1, m1, a1, d2, m2, a2 = p.groups()
+            hasta = date(int(a2), MES[m2.lower()], int(d2))
+            mes1 = MES[m1.lower()] if m1 else hasta.month
+            desde = date(int(a1) if a1 else hasta.year - (mes1 > hasta.month), mes1, int(d1))
+        elif (u := UN_DIA.search(cola)) and (u.group(3) or fecha_comunicado):
+            mes = MES[u.group(2).lower()]
+            anio = int(u.group(3)) if u.group(3) else fecha_comunicado.year - (mes > fecha_comunicado.month)
+            desde = hasta = date(anio, mes, int(u.group(1)))
+        else:
+            return None
+    except (KeyError, ValueError):
+        return None
+    if not desde <= hasta or (hasta - desde).days > VENTANA_DIAS:
+        return None
+    return {"desde": desde.isoformat(), "hasta": hasta.isoformat(), "acumulado_eur": round(acumulado, 2)}
 
 
 def _num_es(t: str) -> float:
     return float(t.replace(".", "").replace(",", "."))
 
 
-def resumen_programa(texto: str) -> dict:
+def resumen_programa(texto: str, titulo: str = "") -> dict:
     """Acumulado del programa según el texto del informe: porcentaje ejecutado del importe máximo, importe en euros,
-    acciones acumuladas, porcentaje del capital y si el programa ha terminado. None en lo que no consta."""
+    acciones acumuladas, porcentaje del capital y si el programa ha terminado (programa_terminado). None en lo que no consta."""
     plano = re.sub(r"\s+", " ", texto)
     out = {"pct_programa": None, "importe_programa_eur": None, "acciones_programa": None, "pct_capital": None, "finalizado": False}
     m = PCT_PROGRAMA.search(plano)
@@ -161,25 +246,26 @@ def resumen_programa(texto: str) -> dict:
     m = PCT_CAPITAL.search(plano)
     if m:
         out["pct_capital"] = round(float(m.group(1).replace(",", ".")), 2)
-    if FINALIZADO.search(plano):
+    if programa_terminado(titulo, texto):
         out["finalizado"] = True
-        if out["pct_programa"] is None and re.search(r"alcanzado el importe m[áa]ximo", plano, re.I):
+        if out["pct_programa"] is None and ALCANZADO.search(plano):
             out["pct_programa"] = 100.0
     return out
 
 
-def analizar(texto: str, fecha_comunicado: date | None = None) -> dict:
+def analizar(texto: str, fecha_comunicado: date | None = None, titulo: str = "") -> dict:
     """Filas, resumen y acumulado del programa de un informe. `coincide` compara la suma de acciones con el total
     declarado (None si el documento no lo declara). Con `fecha_comunicado`, una fila fuera de la ventana del informe
     (de VENTANA_DIAS días antes del comunicado al propio día) delata una fecha mal leída: si el otro orden de las
-    fechas dd/dd/aaaa (mes/día) deja más filas dentro, se lee así; las que sigan fuera se descartan con aviso."""
-    f = filas.leer_filas(texto)
+    fechas dd/dd/aaaa (mes/día) deja más filas dentro, se lee así; las que sigan fuera se descartan con aviso. También se
+    prueba si no ha salido ninguna fila: ArcelorMittal mezcla los dos órdenes en líneas sin hora (comunicado 41723)."""
+    f = filas.leer_filas(texto, referencia=fecha_comunicado)
     fuera: list[dict] = []
-    if fecha_comunicado is not None and f:
+    if fecha_comunicado is not None:
         def dentro(x):
             return fecha_comunicado - timedelta(days=VENTANA_DIAS) <= date.fromisoformat(x["fecha"]) <= fecha_comunicado
-        if not all(dentro(x) for x in f):
-            otro = filas.leer_filas(texto, orden="md")
+        if not f or not all(dentro(x) for x in f):
+            otro = filas.leer_filas(texto, orden="md", referencia=fecha_comunicado)
             if sum(1 for x in otro if dentro(x)) > sum(1 for x in f if dentro(x)):
                 f = otro
             fuera = [x for x in f if not dentro(x)]
@@ -189,7 +275,8 @@ def analizar(texto: str, fecha_comunicado: date | None = None) -> dict:
     coincide = None
     if declarados and r["acciones"]:
         coincide = r["acciones"] in declarados
-    return {"filas": f, "resumen": r, "declarados": declarados, "coincide": coincide, "programa": resumen_programa(texto), "fuera": fuera}
+    return {"filas": f, "resumen": r, "declarados": declarados, "coincide": coincide, "programa": resumen_programa(texto, titulo), "fuera": fuera,
+            "acumulado": None if f else acumulado_declarado(texto, fecha_comunicado)}
 
 
 # --------------------------------------------------------------------------- estado entre pasadas
@@ -214,16 +301,24 @@ def fuera_de_plazo(e: dict) -> bool:
     return d0 < c - timedelta(days=VENTANA_DIAS) or d1 > c
 
 
+def releer(e: dict) -> bool:
+    """Leído con otro LECTOR y «sin filas», o con una suma que no coincide con el total que declara, o antes de anotar el lector
+    (hasta el 24/11/2026: a ACS 43584 le faltaba el último día): el lector nuevo puede sacar más. Se relee una vez; si la
+    descarga falla, lo leído se conserva y se reintenta (hasta 2 × INTENTOS_MAX en total)."""
+    lector = e.get("lector") or ""
+    return (lector != LECTOR and int(e.get("intentos") or 0) < 2 * INTENTOS_MAX
+            and (e.get("estado") == "sin_filas" or e.get("coincide") in (0, "0") or (e.get("estado") == "leido" and not lector)))
+
+
 def pendientes(listado: list[dict], informes: list[dict]) -> list[dict]:
-    """Comunicados del listado sin leer, con error, leídos con fechas fuera de plazo (fuera_de_plazo) o leídos «sin filas»
-    con otro LECTOR, con menos de INTENTOS_MAX intentos, del más reciente al más antiguo."""
+    """Comunicados del listado sin leer, con error o leídos con fechas fuera de plazo (fuera_de_plazo), con menos de
+    INTENTOS_MAX intentos, y los que hay que releer porque ha cambiado el lector (releer), del más reciente al más antiguo."""
     estado = {i["nreg"]: i for i in informes}
     out = []
     for r in listado:
         e = estado.get(r["nreg"])
         quedan = e is not None and int(e.get("intentos") or 0) < INTENTOS_MAX
-        sin_filas_viejo = e is not None and e.get("estado") == "sin_filas" and (e.get("lector") or "") != LECTOR
-        if e is None or (quedan and (e.get("estado") == "error" or (e.get("estado") == "leido" and fuera_de_plazo(e)) or sin_filas_viejo)):
+        if e is None or releer(e) or (quedan and (e.get("estado") == "error" or (e.get("estado") == "leido" and fuera_de_plazo(e)))):
             out.append(r)
     return out
 
@@ -233,7 +328,7 @@ def _informe_base(r: dict) -> dict:
             "titulo": r.get("texto", ""), "enlace": r.get("enlace", ""), "documento": "", "estado": "error", "intentos": 0, "filas": 0,
             "acciones": 0, "precio_medio": "", "moneda": "", "importe_estimado_eur": "", "desde": "", "hasta": "", "dias": 0, "centros": "",
             "total_declarado": "", "coincide": "", "acciones_programa": "", "importe_programa_eur": "", "pct_programa": "", "pct_capital": "",
-            "finalizado": "", "leido": "", "lector": LECTOR}
+            "finalizado": "", "leido": "", "lector": LECTOR, "acumulado_eur": ""}
 
 
 def informe_desde_textos(r: dict, textos: list[tuple[str, str]], hoy: date) -> tuple[dict, list[dict]]:
@@ -250,7 +345,7 @@ def informe_desde_textos(r: dict, textos: list[tuple[str, str]], hoy: date) -> t
     for url, texto in textos:
         if not texto.strip():
             continue
-        a = analizar(texto, fecha_com)
+        a = analizar(texto, fecha_com, r.get("texto", ""))
         if a["filas"] and (elegido is None or not elegido[1]["filas"]):
             elegido = (url, a)
         elif elegido is None:
@@ -266,6 +361,8 @@ def informe_desde_textos(r: dict, textos: list[tuple[str, str]], hoy: date) -> t
     inf["finalizado"] = 1 if p["finalizado"] else 0
     if not a["filas"]:
         inf["estado"] = "sin_filas"
+        if a["acumulado"]:
+            inf.update(a["acumulado"])
         return inf, ops
     rs = a["resumen"]
     inf["estado"] = "leido"
@@ -322,7 +419,7 @@ def recoger(listado: list[dict], informes: list[dict], operaciones: list[dict], 
     hechos = 0
     for r in pendientes(listado, informes)[:maximo]:
         previo = por_nreg.get(r["nreg"])
-        intentos = int(previo.get("intentos") or 0) + 1 if previo else 1
+        intentos = int(previo.get("intentos") or 0) + 1 if previo and not releer(previo) else 1
         try:
             if local is not None:
                 ruta = local / f"{r['nreg']}.txt"
@@ -340,6 +437,10 @@ def recoger(listado: list[dict], informes: list[dict], operaciones: list[dict], 
             inf["estado"] = "error"
             aviso(f"recompras: {r.get('empresa', '')} nreg {r['nreg']}: {type(e).__name__}: {str(e)[:120]} (intento {intentos})")
             nuevas = []
+        if previo and releer(previo) and inf["estado"] in ("error", "sin_texto"):   # relectura fallida: vale lo que ya había
+            previo["intentos"] = int(previo.get("intentos") or 0) + 1
+            hechos += 1
+            continue
         inf["intentos"] = intentos
         por_nreg[r["nreg"]] = inf
         ops = [o for o in ops if o["nreg"] != r["nreg"]] + nuevas
@@ -357,6 +458,64 @@ def _f(v, default=None):
         return default
 
 
+def leer_tipos(ruta: Path) -> dict[str, dict[str, float]]:
+    """Tipos de referencia del BCE del colector `divisas` (unidades de divisa por euro): {moneda: {fecha: tipo}}. Vacío si no está."""
+    tipos: dict[str, dict[str, float]] = {}
+    try:
+        with ruta.open(encoding="utf-8", newline="") as fh:
+            for f in csv.DictReader(fh):
+                v = _f(f.get("unidades_por_euro"))
+                if f.get("divisa") in ("GBP", "USD") and v:
+                    tipos.setdefault(f["divisa"], {})[f["fecha"]] = v
+    except OSError:
+        aviso(f"recompras: no está {ruta.name} de divisas: las compras en libras quedan fuera del importe en euros")
+    return tipos
+
+
+def en_euros(importe: float, moneda: str, fecha: str, tipos: dict[str, dict[str, float]] | None) -> float | None:
+    """Importe en euros. Una moneda distinta se convierte con el tipo del BCE de ese día o el último de los siete anteriores
+    (fines de semana y festivos); None si no lo hay."""
+    if moneda == "EUR":
+        return importe
+    serie = (tipos or {}).get(moneda, {})
+    d = date.fromisoformat(fecha)
+    for k in range(DIAS_TIPO + 1):
+        t = serie.get((d - timedelta(days=k)).isoformat())
+        if t:
+            return importe / t
+    return None
+
+
+def importes_declarados(informes: list[dict]) -> dict[str, dict]:
+    """Importe de cada informe con la tabla como imagen (BBVA): la diferencia entre su acumulado declarado y el del informe
+    anterior de la misma empresa. {nreg: {isin, empresa, importe_eur, dias}}; `dias`, los días hábiles del periodo.
+    - Un acumulado que baja es un programa o un tramo nuevo: su primer informe cuenta entero, salvo que ya lleve más de
+      PCT_PRIMER_INFORME del máximo, que delata informes anteriores sin leer.
+    - El primer informe leído de una empresa solo sirve de base: puede venir de un tramo empezado antes.
+    - El periodo va del día siguiente al informe anterior al último día de este, aunque falte alguno por medio."""
+    por_empresa: dict[str, list[dict]] = {}
+    for i in informes:
+        if i.get("estado") == "sin_filas" and _f(i.get("acumulado_eur")) and i.get("desde") and i.get("hasta"):
+            por_empresa.setdefault(i["isin"] or i["empresa"], []).append(i)
+    out: dict[str, dict] = {}
+    for lista in por_empresa.values():
+        lista.sort(key=lambda i: (i["hasta"], i["fecha_comunicado"], i["nreg"]))
+        previo = None
+        for i in lista:
+            acumulado, desde, hasta = _f(i["acumulado_eur"]), date.fromisoformat(i["desde"]), date.fromisoformat(i["hasta"])
+            if previo is None:
+                importe = 0.0
+            elif acumulado >= previo[0]:
+                importe, desde = acumulado - previo[0], previo[1] + timedelta(days=1)
+            else:
+                importe = acumulado if (_f(i.get("pct_programa")) or 0) <= PCT_PRIMER_INFORME else 0.0
+            dias = [d for k in range((hasta - desde).days + 1) if (d := desde + timedelta(days=k)).weekday() < 5]
+            if importe > 0 and dias:
+                out[i["nreg"]] = {"isin": i["isin"], "empresa": i["empresa"], "importe_eur": round(importe, 2), "dias": [d.isoformat() for d in dias]}
+            previo = (acumulado, hasta)
+    return out
+
+
 def ultimo_por_empresa(informes: list[dict], desde: str) -> list[dict]:
     """El comunicado más reciente de cada empresa con fecha de comunicado >= desde (cualquier estado salvo error)."""
     vistos = {}
@@ -367,19 +526,29 @@ def ultimo_por_empresa(informes: list[dict], desde: str) -> list[dict]:
     return sorted(vistos.values(), key=lambda i: (-(_f(i.get("importe_estimado_eur"), 0) or 0), i["empresa"]))
 
 
-def serie_semanal(operaciones: list[dict]) -> list[dict]:
-    """Por semana ISO (lunes): empresas, acciones e importe estimado en euros de las filas en euros."""
+def serie_semanal(operaciones: list[dict], tipos: dict | None = None, declarados: dict[str, dict] | None = None) -> list[dict]:
+    """Por semana ISO (lunes): empresas, acciones e importe estimado en euros. El importe suma las filas de las tablas (las de
+    otra moneda, convertidas con `tipos`) y los importes declarados de las empresas sin tabla legible, repartidos por igual
+    entre los días hábiles de su periodo; esas empresas no declaran acciones, así que no suman en esa columna."""
     semanas: dict[str, dict] = {}
+
+    def semana_de(fecha: str) -> dict:
+        d = date.fromisoformat(fecha)
+        lunes = (d - timedelta(days=d.weekday())).isoformat()
+        return semanas.setdefault(lunes, {"semana": lunes, "empresas": set(), "acciones": 0, "importe_estimado_eur": 0.0})
+
     for o in operaciones:
         if o.get("operacion", "compra") != "compra":
             continue
-        d = date.fromisoformat(o["fecha"])
-        lunes = (d - timedelta(days=d.weekday())).isoformat()
-        s = semanas.setdefault(lunes, {"semana": lunes, "empresas": set(), "acciones": 0, "importe_estimado_eur": 0.0})
+        s = semana_de(o["fecha"])
         s["empresas"].add(o["isin"] or o["empresa"])
         s["acciones"] += int(float(o["acciones"]))
-        if o.get("moneda", "EUR") == "EUR":
-            s["importe_estimado_eur"] += int(float(o["acciones"])) * float(o["precio"])
+        s["importe_estimado_eur"] += en_euros(int(float(o["acciones"])) * float(o["precio"]), o.get("moneda") or "EUR", o["fecha"], tipos) or 0.0
+    for x in (declarados or {}).values():
+        for f in x["dias"]:
+            s = semana_de(f)
+            s["empresas"].add(x["isin"] or x["empresa"])
+            s["importe_estimado_eur"] += x["importe_eur"] / len(x["dias"])
     out = []
     for lunes in sorted(semanas):
         s = semanas[lunes]
@@ -394,34 +563,62 @@ def percentil(valor: float, historico: list[float]) -> float | None:
     return round(100.0 * sum(1 for h in historico if h <= valor) / len(historico), 1)
 
 
-def calcular(informes: list[dict], operaciones: list[dict], hoy: date) -> dict:
+def importe_informe(i: dict, filas_informe: list[dict], tipos: dict | None, declarados: dict[str, dict]) -> tuple[float | None, str | None]:
+    """Importe en euros de un informe y de dónde sale: «tabla», «tabla y tipos del BCE», «tabla, solo euros» (falta el tipo de
+    alguna fila) o «acumulado declarado»."""
+    if i["nreg"] in declarados:
+        return declarados[i["nreg"]]["importe_eur"], "acumulado declarado"
+    compras = [o for o in filas_informe if o.get("operacion", "compra") == "compra"]
+    if not compras:   # sin sus filas a mano: lo que se anotó al leer, que solo sumaba las de euros
+        v = _f(i["importe_estimado_eur"])
+        return v, None if v is None else ("tabla, solo euros" if "+" in (i.get("moneda") or "") else "tabla")
+    euros = [en_euros(int(float(o["acciones"])) * float(o["precio"]), o.get("moneda") or "EUR", o["fecha"], tipos) for o in compras]
+    con = [e for e in euros if e is not None]
+    if not con:
+        return None, None
+    otra = any((o.get("moneda") or "EUR") != "EUR" for o in compras)
+    return round(sum(con), 2), "tabla, solo euros" if len(con) < len(euros) else ("tabla y tipos del BCE" if otra else "tabla")
+
+
+def calcular(informes: list[dict], operaciones: list[dict], hoy: date, tipos: dict | None = None) -> dict:
+    # El título manda sobre lo que se anotó al leer: así se corrigen también los informes leídos con la regla anterior.
+    informes = [{**i, "finalizado": i.get("finalizado") if (t := fin_en_titulo(i.get("titulo", ""))) is None else int(t)} for i in informes]
+    declarados = importes_declarados(informes)
+    por_nreg: dict[str, list[dict]] = {}
+    for o in operaciones:
+        por_nreg.setdefault(o.get("nreg", ""), []).append(o)
     desde_semana = (hoy - timedelta(days=DIAS_SEMANA)).isoformat()
     desde_curso = (hoy - timedelta(days=DIAS_EN_CURSO)).isoformat()
     semana = ultimo_por_empresa(informes, desde_semana)
     en_curso = ultimo_por_empresa(informes, desde_curso)
-    serie = serie_semanal(operaciones)
+    serie = serie_semanal(operaciones, tipos, declarados)
     completas = [s for s in serie if s["semana"] < (hoy - timedelta(days=hoy.weekday())).isoformat()]
     ultima = completas[-1] if completas else None
     pct = percentil(ultima["importe_estimado_eur"], [s["importe_estimado_eur"] for s in completas]) if ultima else None
 
     def fila(i: dict) -> dict:
+        importe, origen = importe_informe(i, por_nreg.get(i["nreg"], []), tipos, declarados)
+        acciones, precio = int(float(i["acciones"] or 0)), _f(i["precio_medio"])
+        if origen == "tabla y tipos del BCE" and acciones:   # varias monedas ya en euros: el precio medio de todas las filas
+            precio = round(importe / acciones, 4)
         return {"empresa": i["empresa"], "isin": i["isin"], "nreg": i["nreg"], "fecha_comunicado": i["fecha_comunicado"], "titulo": i["titulo"],
                 "enlace": i["enlace"], "documento": i["documento"], "estado": i["estado"], "desde": i["desde"] or None, "hasta": i["hasta"] or None,
-                "dias": int(i["dias"] or 0), "acciones": int(float(i["acciones"] or 0)), "precio_medio": _f(i["precio_medio"]), "moneda": i["moneda"] or None,
-                "importe_estimado_eur": _f(i["importe_estimado_eur"]), "centros": (i["centros"] or "").split("+") if i["centros"] else [],
+                "dias": int(i["dias"] or 0), "acciones": acciones, "precio_medio": precio, "moneda": i["moneda"] or None,
+                "importe_estimado_eur": importe, "importe_origen": origen, "centros": (i["centros"] or "").split("+") if i["centros"] else [],
                 "total_declarado": int(float(i["total_declarado"])) if i["total_declarado"] not in ("", None) else None,
                 "coincide": None if i["coincide"] in ("", None) else bool(int(i["coincide"])),
                 "pct_programa": _f(i["pct_programa"]), "importe_programa_eur": _f(i["importe_programa_eur"]),
                 "acciones_programa": int(float(i["acciones_programa"])) if i["acciones_programa"] not in ("", None) else None,
                 "pct_capital": _f(i["pct_capital"]), "finalizado": bool(int(i["finalizado"] or 0))}
 
-    semana_f = [fila(i) for i in semana]
+    semana_f = sorted((fila(i) for i in semana), key=lambda x: (-(x["importe_estimado_eur"] or 0), x["empresa"]))
+    con_compras = [x for x in semana_f if x["importe_estimado_eur"] or x["acciones"]]
     curso_f = [fila(i) for i in en_curso if not int(i.get("finalizado") or 0)]
     terminados = [fila(i) for i in en_curso if int(i.get("finalizado") or 0)]
     leidos = [i for i in informes if i.get("estado") == "leido"]
     return {
         "version": VERSION, "fecha": hoy.isoformat(), "fuente": "CNMV, Otra Información Relevante (informes de operaciones con acciones propias, art. 2 del Reglamento Delegado 2016/1052)",
-        "semana": {"desde": desde_semana, "hasta": hoy.isoformat(), "empresas": len(semana_f),
+        "semana": {"desde": desde_semana, "hasta": hoy.isoformat(), "empresas": len(semana_f), "empresas_con_compras": len(con_compras),
                    "acciones": sum(x["acciones"] for x in semana_f), "importe_estimado_eur": round(sum(x["importe_estimado_eur"] or 0 for x in semana_f), 2),
                    "informes": semana_f},
         "en_curso": {"dias": DIAS_EN_CURSO, "empresas": len(curso_f), "programas": curso_f, "terminados": terminados},
@@ -432,6 +629,8 @@ def calcular(informes: list[dict], operaciones: list[dict], hoy: date) -> dict:
                       "coinciden": sum(1 for i in leidos if i.get("coincide") in (1, "1")), "no_coinciden": sum(1 for i in leidos if i.get("coincide") in (0, "0")),
                       "primer_comunicado": min((i["fecha_comunicado"] for i in informes), default=None)},
         "nota": "Importe estimado = acciones × precio medio ponderado del informe (estimación de El Especulador; el importe exacto figura en cada documento). "
+                "Las compras en libras se pasan a euros con el tipo de referencia del BCE de cada día. Las empresas que publican la tabla como imagen (BBVA) "
+                "entran con la diferencia entre los importes acumulados que declaran, repartida por días hábiles, y no suman en las acciones. "
                 "Las filas se leen de la tabla diaria de cada informe y se contrastan con el total que declara el documento cuando lo hay.",
     }
 
@@ -475,24 +674,38 @@ def _fecha_es(v) -> str:
 
 def _periodo(x: dict) -> str:
     if not x["desde"]:
-        return "sin detalle legible"
+        return "—"
     if x["desde"] == x["hasta"]:
         return _fecha_es(x["desde"])
     return f"{_fecha_es(x['desde'])} – {_fecha_es(x['hasta'])}"
 
 
+def _lista(nombres: list[str]) -> str:
+    """«a», «a y b», «a, b y c»; «e» en vez de «y» ante «i» (Repsol e IAG)."""
+    if len(nombres) < 2:
+        return "".join(nombres)
+    y = "e" if nombres[-1][:1].lower() in ("i", "í") else "y"
+    return ", ".join(nombres[:-1]) + f" {y} {nombres[-1]}"
+
+
 def frase_semana(d: dict) -> str:
+    """Qué empresas han comunicado compras en siete días y cuánto suman. Las que han enviado otra cosa (el inicio de un
+    programa, un tramo nuevo) van aparte: no han comunicado compras."""
     s = d["semana"]
-    if not s["informes"]:
-        return "Ninguna empresa del IBEX 35 ha comunicado compras de acciones propias en los últimos siete días."
-    nombres = [x["empresa"] for x in s["informes"][:3]]
-    if s["empresas"] > 3:
-        lista = ", ".join(nombres) + f" y otras {s['empresas'] - 3}"
-    else:
-        lista = ", ".join(nombres[:-1]) + (" y " + nombres[-1] if len(nombres) > 1 else nombres[0])
-    resto = ""
-    return (f"En los últimos siete días, {s['empresas']} {'empresa' if s['empresas'] == 1 else 'empresas'} del IBEX 35 han comunicado compras de "
-            f"acciones propias ({lista}{resto}): {_n(s['acciones'])} acciones, unos {_eur(s['importe_estimado_eur'])} estimados a los precios medios de cada informe.")
+    con = [x for x in s["informes"] if x["importe_estimado_eur"] or x["acciones"]]
+    sin = [x["empresa"] for x in s["informes"] if not (x["importe_estimado_eur"] or x["acciones"])]
+    otros = (f" {_lista(sorted(sin))} {'ha' if len(sin) == 1 else 'han'} enviado además otros comunicados sobre su programa, sin una tabla de compras que se pueda leer."
+             if sin else "")
+    if not con:
+        return "Ninguna empresa del IBEX 35 ha comunicado compras de acciones propias en los últimos siete días." + otros.replace(" además", "")
+    nombres = [x["empresa"] for x in con]
+    lista = _lista(nombres) if len(con) <= 3 else ", ".join(nombres[:3]) + (f" y otras {len(con) - 3}" if len(con) > 4 else " y otra")
+    imagen = [x["empresa"] for x in con if not x["acciones"]]
+    acciones = (f"{_n(s['acciones'])} acciones" + (f" (sin contar las de {_lista(imagen)}, que publica la tabla como imagen)" if len(imagen) == 1 else
+                f" (sin contar las de {_lista(imagen)}, que publican la tabla como imagen)" if imagen else "")) if s["acciones"] else ""
+    importe = f"unos {_eur(s['importe_estimado_eur'])} estimados" if s["importe_estimado_eur"] else ""
+    return (f"En los últimos siete días, {len(con)} {'empresa' if len(con) == 1 else 'empresas'} del IBEX 35 {'ha' if len(con) == 1 else 'han'} comunicado compras de "
+            f"acciones propias ({lista}): " + " y ".join(x for x in (acciones, importe) if x) + "." + otros)
 
 
 def fragmento(d: dict) -> str:
@@ -502,13 +715,20 @@ def fragmento(d: dict) -> str:
     def importe(x):
         if x["importe_estimado_eur"] is None:
             return "—"
-        return _eur(x["importe_estimado_eur"]) + (" (solo euros)" if x["moneda"] and "+" in x["moneda"] else "")
+        return _eur(x["importe_estimado_eur"]) + {"tabla, solo euros": " (solo euros)", "acumulado declarado": " (declarado)"}.get(x["importe_origen"], "")
+
+    def comunicado(x):
+        if x["coincide"] is False:
+            return "a verificar"
+        if x["estado"] == "sin_filas":
+            return "tabla como imagen" if x["importe_origen"] == "acumulado declarado" else "sin tabla de compras legible"
+        return _fecha_es(x["fecha_comunicado"])
 
     filas_semana = "".join(
         f"<tr><td><a href='{e(x['enlace'])}' rel='nofollow noopener'>{e(x['empresa'])}</a></td><td>{e(_periodo(x))}</td>"
         f"<td class='n'>{_n(x['acciones']) if x['acciones'] else '—'}</td><td class='n'>{_precio(x['precio_medio'], x['moneda'])}</td>"
         f"<td class='n'>{importe(x)}</td><td class='n'>{_pct(x['pct_programa'])}</td>"
-        f"<td>{'a verificar' if x['coincide'] is False else ('sin tabla legible' if x['estado'] == 'sin_filas' else _fecha_es(x['fecha_comunicado']))}</td></tr>"
+        f"<td>{comunicado(x)}</td></tr>"
         for x in d["semana"]["informes"])
     filas_curso = "".join(
         f"<tr><td><a href='{e(x['enlace'])}' rel='nofollow noopener'>{e(x['empresa'])}</a></td><td>{_fecha_es(x['fecha_comunicado'])}</td>"
@@ -550,8 +770,8 @@ def fragmento(d: dict) -> str:
 <tbody>{filas_serie or '<tr><td colspan="4">Sin operaciones leídas todavía.</td></tr>'}</tbody></table>
 <p class="espec-nota">{e(pct_txt)} La semana en curso aparece incompleta hasta que las empresas envían su informe (normalmente el lunes o el martes siguientes).</p>
 <h3>Cómo se lee</h3>
-<p>Cada empresa con un programa de recompra en marcha envía a la CNMV, como «Otra Información Relevante», un informe con las compras de la semana anterior: fecha, centro de negociación, número de acciones y precio medio ponderado (art. 2 del Reglamento Delegado (UE) 2016/1052). El Especulador lee la tabla diaria de cada informe, suma las acciones y las contrasta con el total que declara el propio documento cuando lo hay; si no coinciden, la fila se marca «a verificar». El importe estimado es acciones × precio medio del informe: una estimación, no la cifra oficial. El porcentaje ejecutado es el que la empresa declara sobre el importe máximo del programa; cuando no lo declara, la casilla queda vacía. Algunas empresas publican la tabla como imagen y no se puede leer: aparecen como «sin tabla legible» con el acumulado que declaren en el texto.</p>
-<p class="espec-nota">Históricamente, los programas de recompra reducen el número de acciones en circulación; nada de esta página anticipa lo que hará una cotización ni es una recomendación de inversión. Datos reproducidos fielmente de la CNMV y gratuitos en cnmv.es; informes leídos: {cob['informes_leidos']} (sin tabla legible: {cob['informes_sin_filas']}; sin coincidir con el total declarado: {cob['no_coinciden']}). Actualizado el {_fecha_es(d['fecha'])}.</p>
+<p>Cada empresa con un programa de recompra en marcha envía a la CNMV, como «Otra Información Relevante», un informe con las compras de la semana anterior: fecha, centro de negociación, número de acciones y precio medio ponderado (art. 2 del Reglamento Delegado (UE) 2016/1052). El Especulador lee la tabla diaria de cada informe, suma las acciones y las contrasta con el total que declara el propio documento cuando lo hay; si no coinciden, la fila se marca «a verificar». El importe estimado es acciones × precio medio del informe: una estimación, no la cifra oficial. Las compras en libras de IAG en Londres se pasan a euros con el tipo de referencia del Banco Central Europeo de cada día. BBVA publica la tabla como imagen y no se puede leer: su importe sale de restar los acumulados que declara en cada informe («declarado»), se reparte por días hábiles si el periodo abarca dos semanas, y sus acciones no entran en la suma. El porcentaje ejecutado es el que la empresa declara sobre el importe máximo del programa; cuando no lo declara, la casilla queda vacía. Un programa pasa a «terminado» cuando la empresa lo comunica.</p>
+<p class="espec-nota">Históricamente, los programas de recompra reducen el número de acciones en circulación; nada de esta página anticipa lo que hará una cotización ni es una recomendación de inversión. Datos reproducidos fielmente de la CNMV y gratuitos en cnmv.es; tipos de cambio del BCE, sin modificar. Informes con tabla leída: {cob['informes_leidos']} (comunicados sin tabla legible: {cob['informes_sin_filas']}; sin coincidir con el total declarado: {cob['no_coinciden']}). Actualizado el {_fecha_es(d['fecha'])}.</p>
 </div>
 <script type="application/ld+json">{jsonld}</script>
 <!-- recompras:fin -->
@@ -587,13 +807,13 @@ def _csv(ruta: Path, filas_: list[dict], campos: list[str]) -> None:
             w.writerow({k: f.get(k, "") for k in campos})
 
 
-def escribir(salida: Path, d: dict, informes: list[dict], operaciones: list[dict], forzar: bool = False) -> bool:
+def escribir(salida: Path, d: dict, informes: list[dict], operaciones: list[dict], forzar: bool = False, tipos: dict | None = None) -> bool:
     """Guarda el estado siempre; el fragmento, la página y el JSON solo si cambia la huella (o con --forzar)."""
     datos = salida / "datos"
     datos.mkdir(parents=True, exist_ok=True)
     _csv(datos / "informes.csv", informes, CAMPOS_INFORMES)
     _csv(datos / "operaciones.csv", operaciones, CAMPOS_OPERACIONES)
-    _csv(datos / "semanal.csv", serie_semanal(operaciones), ["semana", "empresas", "acciones", "importe_estimado_eur"])
+    _csv(datos / "semanal.csv", serie_semanal(operaciones, tipos, importes_declarados(informes)), ["semana", "empresas", "acciones", "importe_estimado_eur"])
     h = huella(d)
     ruta_json = datos / "ultima.json"
     if ruta_json.exists() and not forzar:
@@ -634,8 +854,9 @@ def main() -> int:
                                                 guardar_textos=Path(a.guardar_textos) if a.guardar_textos else None)
         if not any(i.get("estado") in ("leido", "sin_filas") for i in informes):
             raise DatosRaros("ningún comunicado de recompra se ha podido leer")
-        d = calcular(informes, operaciones, hoy)
-        cambia = escribir(salida, d, informes, operaciones, a.forzar)
+        tipos = leer_tipos(raiz / "divisas" / "datos" / "serie.csv")
+        d = calcular(informes, operaciones, hoy, tipos)
+        cambia = escribir(salida, d, informes, operaciones, a.forzar, tipos)
     except DatosRaros as e:
         print(f"::error::recompras: {e}")
         return 1

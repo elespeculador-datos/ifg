@@ -3,8 +3,8 @@ semanales de recompra que las empresas del IBEX 35 envían a la CNMV (Otra Infor
 art. 5 del Reglamento 596/2014 y arts. 2.2 y 2.3 del Reglamento Delegado 2016/1052).
 
 Cada empresa maqueta su PDF a su manera (orden de columnas, idioma, separadores), pero todas las
-filas de operaciones comparten tres señas: una fecha, un centro de negociación y al menos dos
-cifras (número de acciones y precio medio). Este lector busca esas señas línea a línea sobre el
+filas de operaciones comparten tres señas: una fecha, un centro de negociación (o, si no lo hay, el
+ISIN o la palabra «compra») y al menos dos cifras (número de acciones y precio medio). Este lector busca esas señas línea a línea sobre el
 texto de `pdftotext -layout`, sin depender del orden de las columnas.
 
 Funciones:
@@ -14,8 +14,9 @@ Funciones:
 """
 
 import re
+from datetime import date
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 # Centros de negociación que aparecen en los informes (códigos MIC o abreviaturas de la empresa).
 CENTROS = {
@@ -30,9 +31,10 @@ CENTRO_TEXTO = [
 MESES = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
          "ene": 1, "abr": 4, "ago": 8, "sept": 9, "dic": 12}
 
-FECHA_ES = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")   # también sin cero delante (9/28/2026, ArcelorMittal)
+FECHA_ES = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b")   # también sin cero delante (9/28/2026, ArcelorMittal) y con el año en dos cifras (19/06/26, Amadeus y Colonial)
 FECHA_ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
-FECHA_MES = re.compile(r"\b(\d{2})-([A-Za-z]{3,4})\.?-(\d{2,4})\b")  # 09-Nov-26 (inglés) o 28-oct.-26 (español)
+FECHA_MES = re.compile(r"\b(\d{1,2})-([A-Za-z]{3,4})\.?-(\d{4}|\d{2})\b")  # 09-Nov-26 (inglés), 28-oct.-26 o 2-nov.-26 (español, Endesa)
+FECHA_SIN_ANIO = re.compile(r"\b(\d{1,2})-([A-Za-z]{3,4})\b(?!\.?-?\w)\.?")  # 11-jun (Inditex): el año sale de la fecha del comunicado
 HORA = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
 ISIN = re.compile(r"\b[A-Z]{2}[A-Z0-9]{9}\d\b")
 # Una cifra: con separadores de miles por punto o coma, por espacio entre grupos de tres ('17 271') o sin ellos.
@@ -59,12 +61,15 @@ def orden_fechas(texto, con_hora=None):
     return None
 
 
-def _fecha(linea, orden="dm"):
+def _fecha(linea, orden="dm", referencia=None):
     """(fecha ISO, tramo, estilo numérico que sugiere la fecha) o (None, None, None). El estilo de la fecha solo se
-    usa cuando las propias cifras de la fila no lo delatan (ver _estilo). `orden`: «dm» o «md» para dd/dd/aaaa."""
+    usa cuando las propias cifras de la fila no lo delatan (ver _estilo). `orden`: «dm» o «md» para dd/dd/aaaa.
+    `referencia` (la fecha del comunicado) pone el año a las fechas que no lo llevan: el último posible."""
     m = FECHA_ES.search(linea)
     if m:
         a, b, anio = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if anio < 100:
+            anio += 2000
         d, mes = (b, a) if orden == "md" else (a, b)
         if 1 <= mes <= 12 and 1 <= d <= 31:
             return f"{anio:04d}-{mes:02d}-{d:02d}", m.span(), ("en" if orden == "md" else "es")
@@ -82,6 +87,16 @@ def _fecha(linea, orden="dm"):
         if 1 <= d <= 31:
             estilo = "es" if m.group(2).lower() in ("ene", "abr", "ago", "sept", "dic") or "." in m.group(0) else "en"
             return f"{a:04d}-{mes:02d}-{d:02d}", m.span(), estilo
+    m = FECHA_SIN_ANIO.search(linea) if referencia is not None else None
+    if m and m.group(2).lower() in MESES:
+        d, mes = int(m.group(1)), MESES[m.group(2).lower()]
+        for anio in (referencia.year, referencia.year - 1):
+            try:
+                f = date(anio, mes, d)
+            except ValueError:
+                continue
+            if f <= referencia:
+                return f.isoformat(), m.span(), "es"
     return None, None, None
 
 
@@ -131,7 +146,17 @@ def _numero(texto, estilo="es"):
 
 
 MARCA_ANEXO = re.compile(r"^\s*(anexo|annex|appendix|se acompaña|detalle (de|sobre) (las|cada)|"
-                         r"transaction details|individual trade)", re.I)
+                         r"transaction details|individual trade|(\d+\W*)?operaciones presentadas de forma detallada)", re.I)
+
+
+def _es_fila_de_tabla(linea, tramo_fecha):
+    """Sin centro de negociación ni ISIN, la línea vale como fila solo si dice «compra» o «venta» y no es una frase: quitadas
+    la fecha, la operación y las cifras, queda como mucho el nombre corto del valor («COMPRA 15/12/2026 6.635 18,51766»
+    en Fluidra; «19/06/26 AMS/AC A Compra 357.892 51,2508» en Amadeus)."""
+    if not OPERACION.search(linea):
+        return False
+    resto = OPERACION.sub(" ", linea[:tramo_fecha[0]] + " " + linea[tramo_fecha[1]:])
+    return len(re.findall(r"[^\W\d_]{2,}", resto)) <= 3
 
 
 def primera_tabla(texto):
@@ -144,40 +169,40 @@ def primera_tabla(texto):
     return texto
 
 
-def leer_filas(texto, solo_primera_tabla=True, orden=None):
+def leer_filas(texto, solo_primera_tabla=True, orden=None, referencia=None):
     """Filas de operaciones del texto de un informe. Cada fila: fecha, centro, operacion, acciones,
     precio, moneda, detalle (True si la fila lleva hora: operación individual del anexo, no el
     resumen diario), linea (texto original, para auditar). Por defecto solo la primera tabla (el
     resumen diario); si esa parte no tiene filas, se lee el texto entero y se descartan las de detalle.
     `orden` fuerza «dm» o «md» en las fechas dd/dd/aaaa; si no se da, se deduce del propio texto leído
-    (orden_fechas) y, si no lo delata, día/mes."""
+    (orden_fechas) y, si no lo delata, día/mes. `referencia`: fecha del comunicado (date), para las fechas sin año."""
     def _o(t):
         if orden:
             return orden, orden
         return orden_fechas(t, con_hora=False) or "dm", orden_fechas(t, con_hora=True) or "dm"
     if solo_primera_tabla:
         t1 = primera_tabla(texto)
-        filas = [f for f in _filas(t1, *_o(t1)) if not f["detalle"]]
+        filas = [f for f in _filas(t1, *_o(t1), referencia) if not f["detalle"]]
         if filas:
             return filas
-        return [f for f in _filas(texto, *_o(texto)) if not f["detalle"]]
-    return _filas(texto, *_o(texto))
+        return [f for f in _filas(texto, *_o(texto), referencia) if not f["detalle"]]
+    return _filas(texto, *_o(texto), referencia)
 
 
-def _filas(texto, orden="dm", orden_detalle="dm"):
+def _filas(texto, orden="dm", orden_detalle="dm", referencia=None):
     filas = []
     for cruda in texto.splitlines():
         linea = cruda.strip()
         if not linea:
             continue
-        fecha, tramo_fecha, estilo_fecha = _fecha(linea, orden_detalle if HORA.search(linea) else orden)
+        fecha, tramo_fecha, estilo_fecha = _fecha(linea, orden_detalle if HORA.search(linea) else orden, referencia)
         if not fecha:
             continue
         centro, tramo_centro = _centro(linea)
         if not centro:
-            if not ISIN.search(linea):
+            if not ISIN.search(linea) and not _es_fila_de_tabla(linea, tramo_fecha):
                 continue
-            centro = "n/d"  # fila con ISIN pero sin centro (ArcelorMittal agrega por día y mercado sin código)
+            centro = "n/d"  # fila con ISIN pero sin centro (ArcelorMittal agrega por día y mercado sin código) o solo con la operación
         resto = linea[:tramo_fecha[0]] + " " + linea[tramo_fecha[1]:]
         resto = ISIN.sub(" ", resto)
         hora = HORA.search(resto)
