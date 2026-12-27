@@ -18,8 +18,10 @@ La lista es `salidas_bolsa/registro.csv`, curada a mano con fuente en cada dato.
   - si encuentra algo que curar, escribe las salidas igualmente y termina con código 1, que abre la incidencia
     `salidas_bolsa-fallido` en el servidor. Se cierra sola en la primera pasada limpia.
 
-Salidas en --salida: fragmento-wp.html (marcas salidas_bolsa:inicio/fin), index.html, datos/salidas.csv y
-datos/ultima.json. Solo se reescriben si cambia la huella (los datos publicados), salvo --forzar.
+Salidas en --salida: fragmento-wp.html (marcas salidas_bolsa:inicio/fin), index.html, datos/salidas.csv,
+datos/descartes.csv y datos/ultima.json. Solo se reescriben si cambia la huella (los datos publicados), salvo --forzar.
+Dos excepciones: ultima.json se escribe en cada pasada y datos/descartes.csv, en cuanto cambian los descartes, que no
+entran en la huella.
 
 Uso: python3 salidas_bolsa/salidas_bolsa.py --salida <carpeta> [--sin-red] [--hoy AAAA-MM-DD] [--forzar]
 Códigos: 0 correcto · 1 hay algo que curar · 2 registro inválido o FIRDS inaccesible.
@@ -357,6 +359,14 @@ def _atomico(ruta: Path, texto: str) -> None:
     os.replace(tmp, ruta)
 
 
+def _publicado(ruta: Path, texto: str) -> bool:
+    """¿El fichero publicado dice ya exactamente esto? Si no existe o no se puede leer, no."""
+    try:
+        return ruta.read_text(encoding="utf-8") == texto
+    except (OSError, ValueError):
+        return False
+
+
 def csv_descartes(texto: str) -> str:
     """descartes.csv para los datos abiertos: isin, nombre y motivo, ordenado por nombre (ya validado por leer_descartes)."""
     leer_descartes(texto)
@@ -401,10 +411,14 @@ def escribir(filas: list[dict], res: dict, problemas: list[str], nuevas: list[di
         "pagina": PAGINA_WP,
         "datos_abiertos": PAGES,
     }, ensure_ascii=False, indent=1))
+    desc_pub = csv_descartes(descartes_txt)
     if not cambia and not forzar and completos:
+        # Los descartes no entran en la huella: al curar uno, su CSV público se actualiza aunque lo demás no cambie.
+        if not _publicado(dd / "descartes.csv", desc_pub):
+            _atomico(dd / "descartes.csv", desc_pub)
         return False
     _atomico(dd / "salidas.csv", csv_salidas(filas))
-    _atomico(dd / "descartes.csv", csv_descartes(descartes_txt))
+    _atomico(dd / "descartes.csv", desc_pub)
     frag = fragmento(filas, res, nueva, fecha_pub, consultado, bool(consultado))
     assert "$" not in frag and frag.count("<!-- salidas_bolsa:inicio") == 1 and frag.count("<!-- salidas_bolsa:fin -->") == 1
     _atomico(salida / "fragmento-wp.html", frag)
