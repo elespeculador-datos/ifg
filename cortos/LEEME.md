@@ -26,6 +26,8 @@ Comprobaciones, sin red: `python cortos/pruebas_rastreador.py` (cálculos) y `py
 
 La hoja «Última» de la CNMV no garantiza una sola fila por (ISIN, tenedor): el mismo tenedor puede aparecer dos veces sobre el mismo valor cuando el fichero recoge a la vez una posición y la comunicación con la que cruza el 0,5 %. Para los cambios del día y la suma por emisor se usa la comunicación de `fecha_posicion` más reciente, y el registro de la ejecución lo avisa. La tabla de todas las posiciones sí las muestra las dos: son dos comunicaciones reales.
 
+Una empresa puede tener dos ISIN a la vez en el fichero (27/12/2026). Desde su contrasplit de julio de 2026 (una acción nueva por cada 25), Amper sale con el nuevo en las posiciones comunicadas después y con el viejo en las anteriores. Se cuenta como una sola empresa en el recuento por sector (contaba 4 en Tecnología y telecomunicaciones y son 3) y en la tabla de quién está corto en más empresas. Cuando un tenedor pasa de un ISIN al otro, el cambio es una subida o una bajada, no una entrada y una salida: se emparejan por LEI y tenedor. En `historial_cambios.csv` quedan los dos pares falsos del 7 y del 11 de diciembre, que ya no entran en la ventana de siete días. La tabla «Suma publicada por emisor» sigue dando una fila por ISIN, con el ISIN al lado.
+
 La CNMV cierra la conexión sin responder de vez en cuando (seis ejecuciones entre el 21 y el 31 de octubre de 2026). La descarga lo intenta siete veces, con esperas de 10 a 120 segundos, y cada intento fallido queda en el registro de la ejecución. Si falla igualmente, el flujo abre o comenta la incidencia `cortos-fallido` y las otras dos pasadas del día vuelven a intentarlo.
 
 ## Clasificación sectorial propia (`sectores.csv`, `sectores.py`)

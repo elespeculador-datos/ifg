@@ -135,6 +135,34 @@ comprobar("por_sector: orden por suma (salud primero, con 2,50 %)", sec.iloc[0][
 comprobar("por_sector: el ISIN desconocido va a «sin sector»", "sin-sector" in por and por["sin-sector"].emisores == 1)
 comprobar("por_sector: sin filas devuelve None", r.por_sector(res_s.iloc[0:0]) is None)
 
+# ------------------------------------------------- una empresa con dos ISIN (Amper, diciembre de 2026)
+dos = pd.concat([res_s, pd.DataFrame([
+    {"isin": "ES0109260531", "emisor": "AMPER, S.A.", "tenedores": 1, "suma_publicada_pct": 0.92, "mayor_posicion_pct": 0.92, "ultima_fecha_posicion": "2026-05-11", "mayor_tenedor": "Fondo A"},
+    {"isin": "ES0109260291", "emisor": "AMPER, S.A.", "tenedores": 1, "suma_publicada_pct": 0.59, "mayor_posicion_pct": 0.59, "ultima_fecha_posicion": "2026-12-10", "mayor_tenedor": "Fondo B"}])], ignore_index=True)
+sec2 = {x.sector: x for x in r.por_sector(dos).itertuples()}
+comprobar("por_sector: una empresa con dos ISIN cuenta como un emisor (1,51 % de media)",
+          sec2["tecnologia-telecomunicaciones"].emisores == 1 and abs(sec2["tecnologia-telecomunicaciones"].media_pct - 1.51) < 1e-9 and sec2["tecnologia-telecomunicaciones"].tenedores == 2)
+comprobar("por_sector: los demás sectores no cambian", all(getattr(sec2[s], c) == getattr(por[s], c) for s in por for c in ("emisores", "suma_pct", "media_pct", "tenedores")))
+comprobar("por_sector: mismas columnas y en el mismo orden", list(r.por_sector(dos).columns) == ["sector", "emisores", "suma_pct", "media_pct", "tenedores", "mayor_emisor", "mayor_pct", "nombre"])
+
+antes_isin = pd.DataFrame([fila("ES0109260531", "Fondo B", 0.60, "2026-06-29", emisor="AMPER, S.A.", lei="LA"),
+                           fila("ES0109260531", "Fondo A", 0.92, "2026-05-11", emisor="AMPER, S.A.", lei="LA"),
+                           fila("ES0109260531", "Fondo E", 0.70, "2026-05-11", emisor="AMPER, S.A.", lei="LA"),
+                           fila("ES02", "Fondo B", 0.80, "2026-05-11", emisor="Otra S.A.", lei="L1")])
+despues_isin = pd.DataFrame([fila("ES0109260291", "Fondo B", 0.59, "2026-12-10", emisor="AMPER, S.A.", lei="LA"),   # cambia de ISIN y baja
+                             fila("ES0109260531", "Fondo A", 0.92, "2026-05-11", emisor="AMPER, S.A.", lei="LA"),   # sigue con el viejo
+                             fila("ES0109260291", "Fondo E", 0.70, "2026-12-10", emisor="AMPER, S.A.", lei="LA"),   # cambia de ISIN y nada más
+                             fila("ES03", "Fondo B", 0.55, "2026-12-10", emisor="Tercera S.A.", lei="L2")])         # otra empresa: sí es nueva
+cam4 = r.cambios(antes_isin, despues_isin, "2026-12-11")
+comprobar("cambio de ISIN: es una bajada, no una entrada y una salida",
+          [(x.isin, x.tipo, x.antes_pct, x.ahora_pct) for x in cam4[cam4["emisor"] == "AMPER, S.A."].itertuples()] == [("ES0109260291", "baja", 0.6, 0.59)])
+comprobar("cambio de ISIN: el mismo tenedor en otra empresa sí entra y sí sale",
+          sorted((x.isin, x.tipo) for x in cam4[cam4["emisor"] != "AMPER, S.A."].itertuples()) == [("ES02", "deja de publicarse"), ("ES03", "nueva")] and len(cam4) == 3)
+sin_lei = [d.assign(lei=None) for d in (antes_isin, despues_isin)]
+comprobar("cambio de ISIN: sin LEI no se empareja nada (como antes)", sorted(r.cambios(*sin_lei, "2026-12-11")["tipo"]) == ["deja de publicarse"] * 3 + ["nueva"] * 3)
+ten = r.por_tenedor(pd.DataFrame([fila("ES0109260531", "Fondo A", 0.92, "2026-05-11", lei="LA"), fila("ES0109260291", "Fondo A", 0.59, "2026-12-10", lei="LA"), fila("ES02", "Fondo A", 0.8, "2026-05-11", lei="L1")]))
+comprobar("por_tenedor: cuenta empresas, no ISIN", int(ten.iloc[0]["empresas"]) == 2)
+
 historia = pd.DataFrame([
     fila("ES0173516115", "Fondo A", 0.70, "2025-10-01"), fila("ES0173516115", "Fondo A", 0.55, "2026-07-01"), fila("ES0173516115", "Fondo A", 0.70, "2026-10-27"),
     fila("ES0173516115", "Fondo E", 0.60, "2026-09-15"), fila("ES0173516115", "Fondo E", 0.40, "2026-10-10"),   # Fondo E baja del umbral el 10/10

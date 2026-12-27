@@ -223,15 +223,28 @@ def cambios(prev: pd.DataFrame | None, vig: pd.DataFrame, fecha: str) -> pd.Data
         return pd.DataFrame(columns=cols)
     a = _una_por_clave(prev, clave, "publicación anterior").set_index(clave)
     b = _una_por_clave(vig, clave, "fichero de la CNMV").set_index(clave)
+    # Cambio de ISIN (contrasplit, canje): el mismo tenedor sobre la misma empresa (LEI) deja de salir con un ISIN y sale con
+    # otro. Es la misma posición, no una que entra y otra que sale. Caso real: Amper, 7 y 11 de diciembre de 2026.
+    nuevas, fuera, traslado = b.index.difference(a.index), a.index.difference(b.index), {}
+    if "lei" in a.columns and "lei" in b.columns:
+        salen = {(str(a.loc[k, "lei"]), k[1]): k for k in fuera if pd.notna(a.loc[k, "lei"]) and str(a.loc[k, "lei"]).strip()}
+        for k in nuevas:
+            vieja = salen.pop((str(b.loc[k, "lei"]), k[1]), None)
+            if vieja is not None:
+                traslado[k] = vieja
     filas = []
-    for k in b.index.difference(a.index):
+    for k in nuevas:
+        if k in traslado:
+            continue
         r = b.loc[k]
         filas.append([fecha, k[0], r["emisor"], k[1], "nueva", None, r["posicion_pct"], r["fecha_posicion"]])
-    for k in a.index.difference(b.index):
+    for k in fuera:
+        if k in traslado.values():
+            continue
         r = a.loc[k]
         filas.append([fecha, k[0], r["emisor"], k[1], "deja de publicarse", r["posicion_pct"], None, None])
-    for k in b.index.intersection(a.index):
-        x, y = float(a.loc[k, "posicion_pct"]), float(b.loc[k, "posicion_pct"])
+    for k in list(b.index.intersection(a.index)) + list(traslado):
+        x, y = float(a.loc[traslado.get(k, k), "posicion_pct"]), float(b.loc[k, "posicion_pct"])
         if abs(x - y) > 1e-9:
             filas.append([fecha, k[0], b.loc[k, "emisor"], k[1], "sube" if y > x else "baja", x, y, b.loc[k, "fecha_posicion"]])
     return pd.DataFrame(filas, columns=cols).sort_values(["emisor", "tenedor"]).reset_index(drop=True)
@@ -346,7 +359,7 @@ def _bloque_historico(hist: dict | None, e) -> str:
 def por_tenedor(vig: pd.DataFrame, n: int = 10) -> pd.DataFrame:
     """Entidades con más posiciones publicadas (tal como las identifica la CNMV)."""
     v = vig[vig["posicion_pct"] >= 0.5 - 1e-9]
-    g = v.groupby("tenedor", as_index=False).agg(empresas=("isin", "nunique"))
+    g = v.groupby("tenedor", as_index=False).agg(empresas=("lei", "nunique"))   # por empresa: una puede tener dos ISIN
     mayor = v.sort_values("posicion_pct", ascending=False).drop_duplicates("tenedor")[["tenedor", "emisor", "posicion_pct"]]
     g = g.merge(mayor.rename(columns={"emisor": "mayor_emisor", "posicion_pct": "mayor_pct"}), on="tenedor")
     return g.sort_values(["empresas", "mayor_pct"], ascending=False).head(n).reset_index(drop=True)
@@ -372,8 +385,10 @@ def por_sector(res: pd.DataFrame) -> pd.DataFrame | None:
     sin = sorted(set(r.loc[r["sector"] == _sectores.SIN_SECTOR, "isin"]))
     if sin:
         print(f"::warning::cortos: {len(sin)} emisores con cortos sin sector en cortos/sectores.csv (van a «sin sector»): {', '.join(sin[:8])}")
-    g = r.groupby("sector", as_index=False).agg(emisores=("isin", "nunique"), suma_pct=("suma_publicada_pct", "sum"),
-                                                media_pct=("suma_publicada_pct", "mean"), tenedores=("tenedores", "sum"))
+    # Por empresa y no por ISIN: tras un contrasplit, Amper salía con los dos y contaba como dos emisores.
+    g = r.groupby("sector", as_index=False).agg(emisores=("emisor", "nunique"), suma_pct=("suma_publicada_pct", "sum"),
+                                                tenedores=("tenedores", "sum"))
+    g.insert(3, "media_pct", g["suma_pct"] / g["emisores"])
     mayor = (r.sort_values("suma_publicada_pct", ascending=False).drop_duplicates("sector")[["sector", "emisor", "suma_publicada_pct"]]
              .rename(columns={"emisor": "mayor_emisor", "suma_publicada_pct": "mayor_pct"}))
     g = g.merge(mayor, on="sector")
