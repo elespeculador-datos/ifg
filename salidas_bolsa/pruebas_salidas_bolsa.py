@@ -9,7 +9,7 @@
      si hay algo que curar.
   6. Datos abiertos (1.3.0): ficheros legibles (644) aunque la umask sea 077; enlaces de descarga en el fragmento a
      datos.elespeculador.com y nunca a GitHub Pages; ESPEC_DATOS_BASE cambia la dirección y la huella; descartes.csv
-     publicado, ordenado y validado.
+     publicado, ordenado y validado, y al día cuando se cura un descarte aunque el registro no cambie.
 Uso: python3 salidas_bolsa/pruebas_salidas_bolsa.py
 """
 from __future__ import annotations
@@ -369,6 +369,24 @@ with tempfile.TemporaryDirectory() as d:
     (sal / "datos/descartes.csv").unlink()
     mt = (sal / "fragmento-wp.html").stat().st_mtime_ns
     ok(sb.main(args) == 0 and (sal / "datos/descartes.csv").exists(), "si falta descartes.csv no lo vuelve a escribir")
+    # Curar un descarte no cambia la huella: su CSV público se actualiza solo, y lo demás no se toca.
+    DESC2 = DESC + "ES0000000051,Beta Agrupada,cambio de ISIN por agrupación de acciones\n"
+    intactos = ("fragmento-wp.html", "index.html", "datos/salidas.csv")
+    mts = {p: (sal / p).stat().st_mtime_ns for p in intactos}
+    huella_antes = json.loads((sal / "datos/ultima.json").read_text(encoding="utf-8"))["huella"]
+    desc.write_text(DESC2, encoding="utf-8")
+    ok(sb.main(args) == 0, "con un descarte nuevo, --sin-red no termina en 0")
+    ok((sal / "datos/descartes.csv").read_text(encoding="utf-8") == sb.csv_descartes(DESC2),
+       "un descarte nuevo no llega a datos/descartes.csv si el registro no cambia")
+    ok(stat.S_IMODE((sal / "datos/descartes.csv").stat().st_mode) == 0o644, "descartes.csv actualizado sin permisos 644")
+    ok(all((sal / p).stat().st_mtime_ns == mts[p] for p in intactos), "un descarte nuevo reescribe lo que no ha cambiado")
+    ok(json.loads((sal / "datos/ultima.json").read_text(encoding="utf-8"))["huella"] == huella_antes,
+       "un descarte nuevo cambia la huella")
+    mt_desc = (sal / "datos/descartes.csv").stat().st_mtime_ns
+    ok(sb.main(args) == 0 and (sal / "datos/descartes.csv").stat().st_mtime_ns == mt_desc,
+       "descartes.csv se reescribe sin que cambien los descartes")
+    ok(not sb._publicado(sal / "datos/no-existe.csv", "") and sb._publicado(sal / "datos/descartes.csv", sb.csv_descartes(DESC2)),
+       "_publicado no distingue el fichero que falta del que coincide")
     desc.write_text("isin,nombre,motivo\nES0000000044,Zeta,\n", encoding="utf-8")
     ok(sb.main(args) == 2, "descartes.csv inválido no termina en 2")
 

@@ -33,6 +33,7 @@ No hay precios ni cotizaciones. La versión anterior (#48, rama `salidas-borrado
   - `datos/salidas.csv`;
   - `datos/descartes.csv` (desde la 1.3.0: las admisiones en XMAD que no son salidas con oferta, con el motivo);
   - `datos/ultima.json`.
+  - Dos excepciones: `datos/ultima.json` se escribe en cada pasada, y `datos/descartes.csv`, en cuanto cambia `descartes.csv`. Los descartes no entran en la huella, así que antes del 27/12/2026 un descarte nuevo no llegaba al CSV público hasta que cambiaba el registro.
 - **Datos abiertos** (1.3.0, 14/12/2026):
   - El fragmento lleva los enlaces «Descargar los datos» a `ESPEC_DATOS_BASE` + `salidas_bolsa/`. Por defecto, `https://datos.elespeculador.com/salidas_bolsa/`: la web no enlaza a GitHub Pages (P10) y este colector solo corre en smpro-datos-1.
   - Todos los ficheros se escriben con permisos 644, para que nginx los sirva (antes, `mkstemp` los dejaba en 600 y datos.elespeculador.com daba 403).
