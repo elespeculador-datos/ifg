@@ -1,10 +1,10 @@
 """Posicionamiento especulativo: cómo están colocados los grandes especuladores en los futuros que mueven a los mercados (COT de la CFTC).
 
-Indicador 20a del catálogo de Datos de El Especulador (premium: lector de tntbolsa). Lee el informe semanal
-Commitments of Traders de la CFTC (conjunto «Legacy, futures only», API Socrata, dominio público) para una
-lista fija de mercados: euro, libra, yen, índice dólar, oro, plata, platino, cobre, petróleo WTI, gas natural,
+Indicador 20a del catálogo de Datos de El Especulador (premium: lector de tntbolsa). Lee el informe
+Commitments of Traders de la CFTC (conjunto «Legacy, futures only», API Socrata, dominio público; dos veces por
+semana desde el 16/12/2026, semanal hasta entonces) para una lista fija de mercados: euro, libra, yen, índice dólar, oro, plata, platino, cobre, petróleo WTI, gas natural,
 S&P 500, Nasdaq 100, nota a 10 años, VIX, bitcoin, trigo, maíz y soja. Para cada uno publica la posición neta de
-los no comerciales (largos menos cortos: los grandes especuladores), su variación semanal, el índice COT de tres
+los no comerciales (largos menos cortos: los grandes especuladores), su variación a una y a cuatro semanas, el índice COT de tres
 años (0 = el neto más corto de tres años, 100 = el más largo), el percentil de tres años, el neto sobre el
 interés abierto y el neto de los comerciales (coberturistas), en <salida>/:
 
@@ -13,7 +13,7 @@ interés abierto y el neto de los comerciales (coberturistas), en <salida>/:
                       <!-- cot:inicio HUELLA --> y <!-- cot:fin -->
   index.html          página propia de la salida
   datos/ultima.json   resumen versionado
-  datos/serie.csv     netos semanales de todos los mercados desde 2015 (formato largo)
+  datos/serie.csv     netos de todos los mercados en cada informe desde 2015 (formato largo)
 
 Sin predicción ni recomendación: un extremo describe cómo están colocados, no lo que harán los precios.
 
@@ -35,13 +35,17 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-VERSION = "1.0.2"
+VERSION = "1.1.0"
 API = "https://publicreporting.cftc.gov/resource/6dca-aqww.json"
 PORTAL = "https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm"
 PAGINA_WP = "https://elespeculador.com/posicionamiento-especulativo-cot/"
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/cot/"
 DESDE = "2015-01-01"
 SEMANAS_3A = 156
+# Desde el 16/12/2026 la CFTC publica el informe dos veces por semana (comunicado 9336-26, del 14/12/2026): el miércoles, con las
+# posiciones del lunes, y el viernes, con las del miércoles. Antes salía los viernes, con las del martes.
+MARGEN_DIAS = 3    # la variación «a una semana» se mide con el informe más cercano a 7 días antes, y como mucho a 3 días de ellos
+DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 # código de la CFTC -> (nombre, grupo). El nombre del mercado cambió en 2022 en la CFTC; el código no.
 MERCADOS = {
     "099741": ("Euro (EUR/USD)", "divisas"), "096742": ("Libra esterlina", "divisas"), "097741": ("Yen japonés", "divisas"),
@@ -137,6 +141,27 @@ def indice_cot(serie: pd.Series, valor: float) -> float | None:
     return (float(valor) - lo) / (hi - lo) * 100
 
 
+def semanal(s: pd.Series) -> pd.Series:
+    """Una observación por semana (de lunes a domingo): el último informe de cada una. Así el percentil y el índice COT siguen
+    contando semanas desde que hay dos informes por semana, y las recientes no pesan el doble que las antiguas."""
+    s = s.sort_index()
+    semanas = s.index - pd.to_timedelta(s.index.weekday, unit="D")
+    return s[~semanas.duplicated(keep="last")]
+
+
+def variacion(s: pd.Series, f: pd.Timestamp, dias: int) -> tuple[float, str] | None:
+    """Neto en `f` menos el del informe más cercano a `dias` días antes, y la fecha de ese informe (a igual distancia, el más
+    antiguo). None si el más cercano queda a más de MARGEN_DIAS días de esa fecha: no sería una variación a `dias` días."""
+    antes = s[s.index < f].sort_index()
+    if antes.empty:
+        return None
+    distancia = abs((f - antes.index).days - dias)
+    i = int(distancia.argmin())
+    if distancia[i] > MARGEN_DIAS:
+        return None
+    return float(s.loc[f] - antes.iloc[i]), antes.index[i].date().isoformat()
+
+
 def tramo(ix: float | None, pct: float | None) -> str:
     if ix is None or pct is None:
         return "sin historial suficiente"
@@ -167,19 +192,17 @@ def calcular(df: pd.DataFrame, hoy: date) -> dict:
         f = s.index.max()
         if (ultima - f).days > 21:
             AVISOS.append(f"{nombre} ({codigo}): su último informe es del {f.date()}, anterior al general ({ultima.date()})")
-        tres = s[s.index > f - timedelta(weeks=SEMANAS_3A)]["neto_nc"]
+        tres = semanal(s["neto_nc"])
+        tres = tres[tres.index > f - timedelta(weeks=SEMANAS_3A)].tail(SEMANAS_3A)
         neto = float(s.loc[f, "neto_nc"])
-        prev = s[s.index < f]
-        neto_prev = float(prev["neto_nc"].iloc[-1]) if len(prev) else None
-        hace4 = s[s.index <= f - timedelta(weeks=4)]
-        neto_4s = float(hace4["neto_nc"].iloc[-1]) if len(hace4) else None
+        v1, v4 = variacion(s["neto_nc"], f, 7), variacion(s["neto_nc"], f, 28)
         ix = indice_cot(tres, neto)
         pct = percentil(tres, neto) if len(tres) >= 52 else None
         oi = float(s.loc[f, "oi"])
         mercados[codigo] = {"nombre": nombre, "grupo": grupo, "mercado_cftc": str(s.loc[f, "mercado"]), "fecha": f.date().isoformat(),
                             "neto_especuladores": int(neto), "largos": int(s.loc[f, "nc_largo"]), "cortos": int(s.loc[f, "nc_corto"]),
-                            "variacion_semana": int(neto - neto_prev) if neto_prev is not None else None,
-                            "variacion_4_semanas": int(neto - neto_4s) if neto_4s is not None else None,
+                            "variacion_semana": int(v1[0]) if v1 else None, "variacion_semana_desde": v1[1] if v1 else None,
+                            "variacion_4_semanas": int(v4[0]) if v4 else None, "variacion_4_semanas_desde": v4[1] if v4 else None,
                             "interes_abierto": int(oi), "neto_sobre_oi": round(neto / oi * 100, 1) if oi else None,
                             "neto_comerciales": int(s.loc[f, "neto_c"]) if pd.notna(s.loc[f, "neto_c"]) else None,
                             "indice_cot_3a": round(ix, 1) if ix is not None else None, "percentil_3a": round(pct, 1) if pct is not None else None,
@@ -253,6 +276,17 @@ def grafico_svg(df: pd.DataFrame, codigos: list[str], fecha: pd.Timestamp) -> st
     return "\n".join(partes)
 
 
+def _dia(iso: str) -> str:
+    """«lunes 21/12/2026»: el día de la semana sale de la fecha, porque la CFTC ha cambiado el día del dato."""
+    return f"{DIAS[date.fromisoformat(iso).weekday()]} {_f(iso)}"
+
+
+def _desde(mercados: dict, campo: str) -> str | None:
+    """Fecha con la que se comparan todos los mercados, si es la misma para todos los que la tienen."""
+    fechas = {m[campo] for m in mercados.values() if m.get(campo)}
+    return fechas.pop() if len(fechas) == 1 else None
+
+
 def _lista(nombres: list[str]) -> str:
     """«a», «a y b», «a, b y c»; «e» en vez de «y» ante palabra que empieza por «i» o «hi» (yen e índice dólar)."""
     if len(nombres) <= 1:
@@ -290,8 +324,11 @@ def fragmento(res: dict, df: pd.DataFrame, fecha_pub: str) -> str:
         frase += "Ningún mercado está en un extremo de tres años."
     eur = m.get("099741")
     if eur:
-        frase += (f" En el euro, el neto es de {_n(eur['neto_especuladores'])} contratos ({_n(eur['variacion_semana'], True)} en la semana), índice COT "
+        semana = f" ({_n(eur['variacion_semana'], True)} en una semana)" if eur["variacion_semana"] is not None else ""
+        frase += (f" En el euro, el neto es de {_n(eur['neto_especuladores'])} contratos{semana}, índice COT "
                   f"{eur['indice_cot_3a']:.0f} de 100.") if eur["indice_cot_3a"] is not None else ""
+    d1, d4 = _desde(m, "variacion_semana_desde"), _desde(m, "variacion_4_semanas_desde")
+    comparan = f" (en este, el del {_f(d1)} y el del {_f(d4)})" if d1 and d4 else ""
     filas = []
     for grupo in ("divisas", "metales", "energía", "bolsa y tipos", "agrícolas"):
         for c, v in m.items():
@@ -302,21 +339,23 @@ def fragmento(res: dict, df: pd.DataFrame, fecha_pub: str) -> str:
                           f"{v['indice_cot_3a']:.0f}" if v["indice_cot_3a"] is not None else "—", f"{v['percentil_3a']:.0f}" if v["percentil_3a"] is not None else "—",
                           v["tramo"], _n(v["neto_comerciales"])])
     partes = [f"<!-- cot:inicio {res['huella']} -->",
-              f'<p class="has-small-font-size">Actualizado el {_f(fecha_pub)} con el informe Commitments of Traders de la CFTC con datos del martes {_f(res["fecha"])} '
-              "(publicado el viernes siguiente). Contratos de futuros; neto = largos − cortos de los no comerciales (grandes especuladores).</p>",
+              f'<p class="has-small-font-size">Actualizado el {_f(fecha_pub)} con el informe Commitments of Traders de la CFTC con las posiciones del {_dia(res["fecha"])}. '
+              "Contratos de futuros; neto = largos − cortos de los no comerciales (grandes especuladores).</p>",
               "<p>" + frase + "</p>",
               "<h2>Mercado por mercado</h2>",
               _tabla(["Mercado", "Neto especuladores", "Semana", "4 semanas", "Neto / interés abierto", "Índice COT 3 años", "Percentil 3 años", "Lectura", "Neto comerciales"], filas),
               '<p class="has-small-font-size">Índice COT: 0 es el neto más corto de los últimos tres años y 100 el más largo. Percentil: porcentaje de semanas de tres años con un '
-              "neto igual o menor. Lectura: «largo extremo» o «corto extremo» desde 90 o hasta 10 en cualquiera de los dos; «largo» o «corto» desde 75 o hasta 25; en medio, «zona media». "
+              "neto igual o menor. Semana y 4 semanas: diferencia con el informe más cercano a 7 y a 28 días antes" + comparan + ". Lectura: «largo extremo» o «corto extremo» desde 90 o hasta 10 en cualquiera de los dos; «largo» o «corto» desde 75 o hasta 25; en medio, «zona media». "
               "Los comerciales son los que usan el futuro para cubrir su negocio (productores, bancos): suelen ir al revés de los especuladores.</p>",
               "<h2>Tres años de posicionamiento</h2>",
               grafico_svg(df, ["099741", "088691", "067651", "13874A"], pd.Timestamp(res["fecha"])),
               '<h2 id="metodo">Qué es y cómo se lee</h2>'
-              "<p>Cada viernes la CFTC publica cómo estaban repartidas, el martes anterior, las posiciones abiertas en cada futuro de EE. UU. entre tres grupos: "
-              "los no comerciales (fondos y grandes especuladores), los comerciales (quienes cubren un negocio real) y los pequeños. El Especulador toma el "
+              "<p>La CFTC publica cómo están repartidas las posiciones abiertas en cada futuro de EE. UU. entre tres grupos: "
+              "los no comerciales (fondos y grandes especuladores), los comerciales (quienes cubren un negocio real) y los pequeños. Desde el 16 de diciembre de 2026 "
+              "lo hace dos veces por semana: el miércoles, con las posiciones del lunes, y el viernes, con las del miércoles; hasta entonces, cada viernes, "
+              "con las del martes anterior. El Especulador toma el "
               "informe «Legacy, futures only» por el código de cada mercado, sin modificar las cifras, y calcula el neto de los especuladores, sus variaciones, "
-              "el índice COT y el percentil sobre una ventana de tres años (156 semanas; con menos de 52 no se publica), y el neto sobre el interés abierto. "
+              "el índice COT y el percentil sobre una ventana de tres años (156 semanas, con el último informe de cada una; con menos de 52 no se publica), y el neto sobre el interés abierto. "
               "Un índice cerca de 0 o de 100 solo dice que el neto de los especuladores está en un extremo de sus tres últimos años, y un extremo puede "
               "durar meses: esta página describe cómo están colocados los grandes especuladores, no lo que hará el precio, y no es una señal de compra "
               "ni de venta.</p>"
@@ -332,7 +371,7 @@ def ld_wp(fecha: str) -> str:
         "@context": "https://schema.org", "@type": "Dataset",
         "name": "Posicionamiento de los grandes especuladores en los futuros de EE. UU. (COT de la CFTC, El Especulador)",
         "description": "Neto de los no comerciales, índice COT y percentil de tres años en euro, libra, yen, índice dólar, bitcoin, oro, plata, platino, cobre, "
-                       "petróleo, gas natural, S&P 500, Nasdaq 100, nota a 10 años, VIX, trigo, maíz y soja, cada semana.",
+                       "petróleo, gas natural, S&P 500, Nasdaq 100, nota a 10 años, VIX, trigo, maíz y soja, con cada informe de la CFTC.",
         "url": PAGINA_WP, "inLanguage": "es",
         "creator": {"@type": "Organization", "name": "El Especulador", "url": "https://elespeculador.com/"},
         "creditText": "El Especulador, a partir del informe Commitments of Traders de la CFTC", "license": "https://creativecommons.org/licenses/by/4.0/",
@@ -379,7 +418,7 @@ a{{color:#1f4e8c}} .has-small-font-size{{color:#5b6675;font-size:.85rem}} .pie{{
 <h1>Posicionamiento especulativo (COT)</h1>
 {cuerpo}
 <h3>Datos abiertos</h3>
-<p>CSV: <a href="datos/serie.csv">netos semanales desde 2015</a> · <a href="datos/ultima.json">JSON</a>. Fuente: CFTC (dominio público); cálculos de El Especulador (CC BY 4.0). Explicación completa: <a href="{PAGINA_WP}">la página de elespeculador.com</a>.</p>
+<p>CSV: <a href="datos/serie.csv">netos de cada informe desde 2015</a> · <a href="datos/ultima.json">JSON</a>. Fuente: CFTC (dominio público); cálculos de El Especulador (CC BY 4.0). Explicación completa: <a href="{PAGINA_WP}">la página de elespeculador.com</a>.</p>
 <p class="pie">Comprobado el {_f(hoy.isoformat())}. Contenido informativo; no constituye asesoramiento financiero ni recomendación de inversión.</p>
 </body></html>
 """, encoding="utf-8")
