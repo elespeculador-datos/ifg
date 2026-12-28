@@ -234,7 +234,7 @@ ok(inf["coincide"] == 0 and any("no coincide" in x for x in recompras.AVISOS), "
 
 # --- Pendientes y reintentos --------------------------------------------------------------------------------
 listado = [{"nreg": "3", "fecha": "2026-11-18"}, {"nreg": "2", "fecha": "2026-11-17"}, {"nreg": "1", "fecha": "2026-11-16"}]
-informes = [{"nreg": "1", "estado": "leido", "intentos": "1"}, {"nreg": "2", "estado": "error", "intentos": "1"}]
+informes = [{"nreg": "1", "estado": "leido", "intentos": "1", "lector": recompras.LECTOR}, {"nreg": "2", "estado": "error", "intentos": "1"}]
 ok([r["nreg"] for r in recompras.pendientes(listado, informes)] == ["3", "2"], "Pendientes: los nuevos y los errores con intentos por debajo del máximo")
 informes[1]["intentos"] = str(recompras.INTENTOS_MAX)
 ok([r["nreg"] for r in recompras.pendientes(listado, informes)] == ["3"], "Pendientes: un error agotado no se reintenta")
@@ -278,7 +278,9 @@ ok("$" not in frag and "application/ld+json" in frag and "recomendación" in fra
 ok("percentil histórico se publicará cuando haya 52 semanas" in frag, "Fragmento: aviso de serie corta")
 ok(recompras.frase_semana(recompras.calcular([antiguo], [], HOY)).startswith("Ninguna empresa"), "Frase: sin comunicados en la semana")
 tres = recompras.calcular([base, dict(base, nreg="5", isin="E", empresa="Eps", fecha_comunicado="2026-11-16"), dict(base, nreg="6", isin="F", empresa="Fi", fecha_comunicado="2026-11-15"), dict(base, nreg="8", isin="G", empresa="Ge", fecha_comunicado="2026-11-14")], ops, HOY)
-ok("y otras 1)" in recompras.frase_semana(tres), "Frase: con más de tres empresas, «y otras N»")
+ok("(Alfa, Eps, Fi y otra)" in recompras.frase_semana(tres), "Frase: con cuatro empresas, «y otra»")
+cinco = recompras.calcular([dict(base, nreg=str(n), isin=str(n), empresa=e, fecha_comunicado="2026-11-16") for n, e in enumerate(("Alfa", "Eps", "Fi", "Ge", "Hache"))], ops, HOY)
+ok("(Alfa, Eps, Fi y otras 2)" in recompras.frase_semana(cinco), "Frase: con más, «y otras N»")
 mixto = dict(base, moneda="EUR+GBP")
 ok("(solo euros)" in recompras.fragmento(recompras.calcular([mixto], ops, HOY)), "Fragmento: importe parcial marcado cuando hay varias monedas")
 
@@ -470,10 +472,10 @@ ok([x["fecha"] for x in ae["filas"]] == ["2026-10-05"] and [x["fecha"] for x in 
    "fila con fecha imposible (después del comunicado): fuera, y la suma ya no coincide con el total")
 ok(recompras.analizar(ARCELOR_MD)["resumen"]["acciones"] == 240000, "sin fecha de comunicado, la lectura no cambia")
 # Releer una vez lo leído con fechas fuera de plazo.
-inf = {"nreg": "43205", "estado": "leido", "intentos": "1", "fecha_comunicado": "2026-10-19", "desde": "2026-12-10", "hasta": "2026-12-10"}
+inf = {"nreg": "43205", "estado": "leido", "intentos": "1", "lector": recompras.LECTOR, "fecha_comunicado": "2026-10-19", "desde": "2026-12-10", "hasta": "2026-12-10"}
 ok(recompras.fuera_de_plazo(inf) and not recompras.fuera_de_plazo({**inf, "desde": "2026-10-12", "hasta": "2026-10-16"}), "fuera de plazo: lo detecta por las fechas del informe")
 lst = [{"nreg": "43205"}, {"nreg": "1"}]
-ok([r["nreg"] for r in recompras.pendientes(lst, [inf, {"nreg": "1", "estado": "leido", "intentos": "1", "fecha_comunicado": "2026-10-19", "desde": "2026-10-12", "hasta": "2026-10-16"}])] == ["43205"]
+ok([r["nreg"] for r in recompras.pendientes(lst, [inf, {"nreg": "1", "estado": "leido", "intentos": "1", "lector": recompras.LECTOR, "fecha_comunicado": "2026-10-19", "desde": "2026-10-12", "hasta": "2026-10-16"}])] == ["43205"]
    and recompras.pendientes(lst[:1], [{**inf, "intentos": str(recompras.INTENTOS_MAX)}]) == [],
    "pendientes: se relee lo leído fuera de plazo, con el límite de intentos")
 
@@ -527,8 +529,225 @@ ok([x["fecha"] for x in a125["filas"]] == ["2026-10-05", "2026-10-06", "2026-10-
 viejo = {"nreg": "43124", "estado": "sin_filas", "intentos": "1", "leido": "2026-11-24", "fecha_comunicado": "2026-10-12", "desde": "", "hasta": ""}
 ok([r["nreg"] for r in recompras.pendientes([{"nreg": "43124"}], [viejo])] == ["43124"]
    and recompras.pendientes([{"nreg": "43124"}], [{**viejo, "lector": recompras.LECTOR}]) == []
-   and recompras.pendientes([{"nreg": "43124"}], [{**viejo, "intentos": str(recompras.INTENTOS_MAX)}]) == [],
-   "pendientes: lo leído «sin filas» con un lector anterior se relee una vez")
+   and [r["nreg"] for r in recompras.pendientes([{"nreg": "43124"}], [{**viejo, "intentos": str(recompras.INTENTOS_MAX)}])] == ["43124"]
+   and recompras.pendientes([{"nreg": "43124"}], [{**viejo, "intentos": str(2 * recompras.INTENTOS_MAX)}]) == [],
+   "pendientes: lo leído «sin filas» con un lector anterior se relee una vez, con tope de intentos")
+
+# --- 1.1.0 (27/12/2026): maquetas que no se leían ------------------------------------------------------------
+# Fragmentos reales de los comunicados (pdftotext -layout), con el detalle recortado.
+ENDESA_UN_DIGITO = """
+                    Fecha                Valor           Operación
+                                                                            negociación            Acciones           (€/acción)
+                  2-nov.-26             ELE.MC              Compra               CEUX                   97              43,0000
+                  2-nov.-26             ELE.MC              Compra               TQEX                  135              43,0000
+                  2-nov.-26             ELE.MC              Compra               XMAD                  474              43,0000
+
+ El número total de acciones compradas asciende a 706 acciones a un precio medio de 43,00€/acción.
+"""
+COLONIAL = """
+         Fecha           Valor     Operación                Nº. de acciones
+                                                negociación                   ponderado (€)
+       29/04/26       COL SM         Compra           XMAD         200.000          5,4007
+       30/04/26       COL SM         Compra           XMAD         187.000          5,4146
+       04/05/26       COL SM         Compra           XMAD         187.000          5,4475
+       05/05/26       COL SM         Compra           XMAD         187.000          5,4421
+                                                     TOTAL         761.000
+
+Se acompaña como Anexo el detalle de las operaciones realizadas durante el mencionado
+"""
+AMADEUS = """
+de junio de 2026, la Sociedad ha llevado a cabo las siguientes operaciones sobre sus propias acciones
+Fecha         Valor                  Operación      Número de acciones           Precio €
+
+19/06/26      AMS/AC A               Compra                357.892               51,2508
+
+Número total de acciones adquiridas bajo el Programa hasta el 19 de junio de 2026, inclusive:
+2.884.293 acciones.
+Igualmente se comunica que, con las operaciones de recompra realizadas, se ha alcanzado la inversión
+máxima prevista para el segundo tramo de ejecución del Programa de Recompra, esto es, 150.000.000
+euros, por lo que se pone fin a dicho Programa de Recompra.
+                     INFORMACIÓN DESAGREGADA DE OPERACIONES POR FECHA DE NEGOCIACIÓN
+     19/06/2026   9:05:07   CEUX   297   51,1600   1VUV7VQFKUOQSJ21A208
+     19/06/2026   9:05:41   CEUX   78   51,0600   1VUV7VQFKUOQSJ21A208
+"""
+FLUIDRA = """
+2 del Reglamento Delegado (UE) 2016/1052 de la Comisión, de 8 de marzo de 2016,
+  1.      Operaciones presentadas de forma agregada:
+
+           OPERACIÓN FECHA TITULOS PRECIO
+            COMPRA 15/12/2026 6.635 18,51766
+
+  2.      Operaciones presentadas de forma detallada:
+
+          OPERACIÓN FECHA    TITULOS                 PRECIO
+           COMPRA 15/12/2026      136                   18,50
+           COMPRA 15/12/2026      6.499                 18,52
+"""
+INDITEX = """
+  Fecha              Valor                                                 Operación
+  11-jun    ES0148396007                            XMAD                      Compra                    65.543                      55,5033
+  12-jun    ES0148396007                            CEUX                      Compra                    36.958                      56,1199
+  17-jun    ES0148396007                            CEUX                      Compra                     5.000                      55,9340
+                                   ANEXO
+11-jun.   09:02:56   ES0148396007     XMAD         Compra          180           54,76
+"""
+ARCELOR_MEZCLA = """
+Statement of transactions in own shares from 29/06/2026 to 29/06/2026
+
+  ARCELORMITTAL           2EULGUTUI56JI9SAL165                   6/29/2026                 LU1598757687                     153,085                      52.1741                     XAMS              941
+  ARCELORMITTAL           2EULGUTUI56JI9SAL165                   6/29/2026                 LU1598757687                      75,000                      52.3756                     CEUX              723
+  ARCELORMITTAL           2EULGUTUI56JI9SAL165                   6/29/2026                 LU1598757687                      12,000                      52.7477                     TQEX              353
+  ARCELORMITTAL           2EULGUTUI56JI9SAL165                   6/29/2026                 LU1598757687                       6,300                      52.7577                     AQEU              221
+  ARCELORMITTAL   2EULGUTUI56JI9SAL165   Kepler Cheuvreux SA   9695005EOZG9X8IRJD84   29/06/2026 09:25:53   LU1598757687   52.6400   EUR   100   CEUX
+"""
+
+
+def leido(texto, fecha, titulo=""):
+    a = recompras.analizar(texto, fecha, titulo)
+    return a, sorted({x["fecha"] for x in a["filas"]}), a["resumen"]["acciones"]
+
+
+a, f, n = leido(ENDESA_UN_DIGITO, date(2026, 11, 9))
+ok(f == ["2026-11-02"] and n == 706 and a["coincide"] is True, f"Endesa 43552: día de una cifra (2-nov.-26): {f} {n} {a['coincide']}")
+a, f, n = leido(COLONIAL, date(2026, 5, 6))
+ok(f == ["2026-04-29", "2026-04-30", "2026-05-04", "2026-05-05"] and n == 761000 and a["coincide"] is True, f"Colonial 40693: año en dos cifras: {f} {n}")
+a, f, n = leido(AMADEUS, date(2026, 6, 22), "Operaciones recurrentes con autocartera al amparo del programa de recompra de acciones propias")
+ok(f == ["2026-06-19"] and n == 357892 and a["filas"][0]["centro"] == "n/d" and a["programa"]["finalizado"] is True, f"Amadeus 41477: fila sin centro, detalle fuera y fin del programa en el texto: {f} {n} {a['programa']}")
+a, f, n = leido(FLUIDRA, date(2026, 12, 23))
+ok(f == ["2026-12-15"] and n == 6635 and abs(a["filas"][0]["precio"] - 18.51766) < 1e-9, f"Fluidra 44216: solo la tabla agregada, sin sumar otra vez el detalle: {f} {n}")
+a, f, n = leido(INDITEX, date(2026, 6, 17))
+ok(f == ["2026-06-11", "2026-06-12", "2026-06-17"] and n == 107501, f"Inditex 41407: fecha sin año, con el del comunicado: {f} {n}")
+a, f, n = leido(ARCELOR_MEZCLA, date(2026, 7, 5))
+ok(f == ["2026-06-29"] and n == 246385, f"ArcelorMittal 41723: cabecera en día/mes y filas en mes/día: {f} {n}")
+ok(filas.leer_filas("Compra de 1.000 acciones el 15/12/2026 en el marco del programa por 18,50 euros") == [], "Filas: una frase con fecha, «compra» y dos cifras no es una fila de la tabla")
+ok(filas._fecha("28-dic ES0148396007 XMAD Compra 10 5,00", referencia=date(2027, 1, 4))[0] == "2026-12-28", "Fecha sin año: la última posible antes del comunicado, también al cambiar de año")
+ok(filas._fecha("11-jun ES0148396007 XMAD Compra 10 5,00")[0] is None, "Fecha sin año: sin la fecha del comunicado no se inventa")
+ok(filas._fecha("2-nov.-26 ELE.MC Compra CEUX 97 43,0000")[0] == "2026-11-02" and filas._fecha("2-nov.-26 ELE.MC Compra CEUX 97 43,0000", referencia=date(2027, 11, 9))[0] == "2026-11-02",
+   "Fecha con día de una cifra: el año escrito manda sobre el del comunicado")
+
+# --- 1.1.0: fin del programa ---------------------------------------------------------------------------------
+FINES = [  # (nreg y empresa, título, frase del texto)
+    ("44204 CaixaBank", "La Sociedad comunica la finalización de su Programa de recompra de acciones propias y últimas operaciones ejecutadas conforme al Programa.",
+     "Como consecuencia de lo anterior el Programa de Recompra ha quedado finalizado."),
+    ("44173 Repsol", "Finalización del Programa de Recompra de acciones de Repsol, S.A. y ejecución de una reducción de capital mediante la amortización de 32.846.678 acciones propias",
+     "se ha cumplido la finalidad del Programa de Recompra y que, por tanto, se produce su finalización con anterioridad a la fecha límite de vigencia"),
+    ("43158 Indra", "Operaciones realizadas de recompra de acciones y finalización de programa", "se procede a dar por finalizado el Programa con anterioridad a la fecha límite de vigencia"),
+    ("42015 Redeia", "Operaciones programa recompra acciones. Final Programa", "se da por finalizado el Programa de Recompra, alcanzándose el importe de 19.988.061,25 de euros"),
+    ("43799 Sabadell", "Banco Sabadell informa de la finalización del programa de recompra y de las operaciones sobre acciones propias realizadas entre 16 y 20 de noviembre de 2026 bajo dicho programa.",
+     "ha finalizado la ejecución del Programa de Recompra al haberse alcanzado el importe monetario máximo"),
+    ("43758 Técnicas Reunidas", "Finalización del Programa de Recompra y operaciones realizadas entre el 12 y el 17 de noviembre de 2026", "el Programa de Recompra ha finalizado al haberse alcanzado el importe monetario máximo"),
+    ("41655 Inditex", "La sociedad remite información de operaciones y finalización del programa de recompra.",
+     "En consecuencia, el Programa de Recompra de Acciones queda íntegramente ejecutado y finalizado en el día de hoy"),
+    ("40794 Amadeus", "Operaciones recurrentes con autocartera al amparo del programa de recompra de acciones propias", "por lo que se pone fin a dicho Programa de Recompra."),
+    ("40950 Colonial", "La Sociedad comunica la finalización del programa de recompra de acciones", "la Sociedad comunica la finalización del Programa de Recompra al haberse adquirido el número máximo de acciones propias"),
+]
+NO_FINES = [
+    ("44185 Merlin", "MERLIN - Programa de recompra de acciones para el vigente sistema de retribución",
+     "La Sociedad se reserva el derecho a finalizar el Programa si concurriera otra circunstancia. La aprobación, modificación o prórroga, en su caso, interrupción y finalización del Programa de Recompra serán debidamente comunicadas a la CNMV."),
+    ("41457 Amadeus", "Operaciones recurrentes con autocartera al amparo del programa de recompra de acciones propias",
+     "previo acuerdo de la Junta General Ordinaria de Accionistas que se celebre con posterioridad a la finalización del Programa de Recompra"),
+    ("44199 Endesa", "Programa de recompra de acciones Séptimo Tramo", "así como la finalización o, en su caso, la interrupción de la ejecución del Séptimo Tramo, serán debidamente comunicadas"),
+    ("3336 Santander", "Banco Santander comunica el inicio de un programa de recompra de acciones propias",
+     "La ejecución del Programa de Recompra comenzará el primer día de negociación posterior a la finalización efectiva del programa de recompra actualmente ejecutado"),
+    ("40911 IAG", "Lanzamiento de un programa de recompra de acciones de 500 millones de euros", "tras la finalización del programa inicial de recompra de acciones de 500 millones de euros"),
+    ("3244 Sabadell", "Banco Sabadell informa de los términos y el inicio de un programa de recompra de acciones propias.", "tras haberse concluido el primer programa de recompra de acciones propias"),
+    ("42985 BBVA", "La Sociedad comunica información relativa a la ejecución del programa de recompra de acciones",
+     "BBVA comunica la finalización de la ejecución del Primer Tramo del Nuevo Programa Marco al haberse alcanzado el importe monetario máximo de 1.000 millones de euros"),
+    ("44205 Ferrovial", "Operaciones efectuadas por Ferrovial al amparo de su programa de recompra de acciones propias entre el 14 y el 18 de diciembre de 2026",
+     "En el marco del Programa, desde su inicio y hasta el 18 de diciembre de 2026 inclusive, la Sociedad ha adquirido un total de 9.690.574 acciones"),
+]
+for que, titulo, texto in FINES:
+    ok(recompras.programa_terminado(titulo, texto), f"Fin del programa: {que}")
+    ok(recompras.programa_terminado("Operaciones al amparo del programa de recompra", texto), f"Fin del programa, solo por el texto: {que}")
+for que, titulo, texto in NO_FINES:
+    ok(not recompras.programa_terminado(titulo, texto), f"Programa en curso o recién empezado: {que}")
+ok(not recompras.programa_terminado("Lanzamiento de un nuevo programa de recompra de acciones", "El programa de recompra anterior ha finalizado el 14 de mayo de 2026."),
+   "Anuncio de un programa que da por terminado el anterior: el título manda")
+ok(not recompras.programa_terminado("Informe semanal", "La ejecución del Segundo Tramo del programa de recompra ha finalizado."), "Fin de un tramo: no es el fin del programa (texto)")
+ok(not recompras.programa_terminado("Finalización del segundo tramo del programa de recompra", ""), "Fin de un tramo: no es el fin del programa (título)")
+ok(recompras.resumen_programa("se ha alcanzado la inversión máxima de 500 millones de euros prevista en el Programa", "Finalización del programa")["pct_programa"] == 100.0, "Fin por inversión máxima alcanzada: 100 % ejecutado")
+guardados = [dict(base, nreg="11", isin="R", empresa="Repsol", titulo=FINES[1][1], finalizado="0"), dict(base, nreg="12", isin="S", empresa="Sabadell", titulo=NO_FINES[5][1], finalizado="1"),
+             dict(base, nreg="13", isin="T", empresa="Otra", titulo="Informe semanal", finalizado="1")]
+d = recompras.calcular(guardados, [], HOY)
+ok([x["empresa"] for x in d["en_curso"]["programas"]] == ["Sabadell"] and sorted(x["empresa"] for x in d["en_curso"]["terminados"]) == ["Otra", "Repsol"],
+   "Estado guardado con la regla anterior: el título lo corrige sin releer; sin pista en el título, vale lo anotado")
+
+# --- 1.1.0: importes en libras y tabla como imagen ------------------------------------------------------------
+TIPOS = {"GBP": {"2026-12-18": 0.84, "2026-12-14": 0.80}}
+ok(recompras.en_euros(84.0, "GBP", "2026-12-18", TIPOS) == 100.0 and recompras.en_euros(5.0, "EUR", "2026-12-18", None) == 5.0, "Libras a euros con el tipo del BCE del día")
+ok(abs(recompras.en_euros(84.0, "GBP", "2026-12-20", TIPOS) - 100.0) < 1e-9 and recompras.en_euros(84.0, "GBP", "2026-12-26", TIPOS) is None and recompras.en_euros(1.0, "USD", "2026-12-18", TIPOS) is None,
+   "Libras a euros: sin tipo ese día, el último de los siete anteriores; más allá, o sin serie de esa moneda, nada")
+iag = [{"nreg": "44191", "isin": "I", "empresa": "IAG", "fecha": "2026-12-14", "centro": "XLON", "operacion": "compra", "acciones": "1000", "precio": "4", "moneda": "GBP"},
+       {"nreg": "44191", "isin": "I", "empresa": "IAG", "fecha": "2026-12-14", "centro": "XMAD", "operacion": "compra", "acciones": "1000", "precio": "6", "moneda": "EUR"}]
+ok(recompras.serie_semanal(iag, TIPOS)[0]["importe_estimado_eur"] == 11000.0 and recompras.serie_semanal(iag)[0]["importe_estimado_eur"] == 6000.0, "Serie: con tipos, las libras entran en euros; sin ellos, solo los euros")
+inf_iag = dict(base, nreg="44191", isin="I", empresa="IAG", fecha_comunicado="2026-12-22", acciones="2000", precio_medio="6", moneda="EUR+GBP", importe_estimado_eur="6000", coincide="")
+H2 = date(2026, 12, 24)
+x = recompras.calcular([inf_iag], iag, H2, TIPOS)["semana"]["informes"][0]
+ok(x["importe_estimado_eur"] == 11000.0 and x["importe_origen"] == "tabla y tipos del BCE" and x["precio_medio"] == 5.5, f"IAG: importe y precio medio de todas las filas, en euros: {x['importe_estimado_eur']} {x['precio_medio']}")
+x = recompras.calcular([inf_iag], iag, H2)["semana"]["informes"][0]
+ok(x["importe_estimado_eur"] == 6000.0 and x["importe_origen"] == "tabla, solo euros", "IAG sin tipos del BCE: importe parcial y marcado")
+
+BBVA_INFORME = ("BBVA informa que ha realizado las siguientes operaciones sobre las acciones de BBVA en ejecución del Segundo Tramo entre el {} (ambos incluidos): El importe monetario "
+                "de las acciones compradas hasta la fecha como consecuencia de la ejecución del Segundo Tramo asciende a {} euros, que representa, aproximadamente, el {}% del importe monetario máximo del Segundo Tramo.")
+BBVA_CIERRE = ("BBVA comunica la finalización de la ejecución del Primer Tramo del Nuevo Programa Marco1 al haberse alcanzado el importe monetario máximo de 1.000 millones de euros. "
+               "BBVA informa que ha realizado las siguientes operaciones sobre sus acciones propias en ejecución del Primer Tramo el 1 de octubre: 1 Los términos")
+ok(recompras.acumulado_declarado(BBVA_INFORME.format("14 de diciembre y el 18 de diciembre de 2026", "754.791.461,90", "75,48")) == {"desde": "2026-12-14", "hasta": "2026-12-18", "acumulado_eur": 754791461.9},
+   "BBVA 44166: periodo y acumulado declarados")
+ok(recompras.acumulado_declarado(BBVA_CIERRE, date(2026, 10, 2)) == {"desde": "2026-10-01", "hasta": "2026-10-01", "acumulado_eur": 1000000000.0}, "BBVA 42985: el cierre de un tramo equivale a su importe máximo; un solo día, sin año")
+ok(recompras.acumulado_declarado(BBVA_INFORME.format("22 y el 30 de junio de 2026", "1.000", "1"))["desde"] == "2026-06-22" and
+   recompras.acumulado_declarado(BBVA_INFORME.format("30 de diciembre y el 5 de enero de 2027", "1.000", "1"))["desde"] == "2026-12-30", "Periodo: mes una sola vez y cambio de año")
+ok(recompras.acumulado_declarado("El importe monetario máximo conjunto será de hasta 1.000 millones de euros. La ejecución dará comienzo el 14 de octubre de 2026.") is None, "Anuncio de un tramo: ni acumulado ni periodo")
+
+
+def imagen(nreg, fecha, periodo, acumulado, pct):
+    inf, _ = recompras.informe_desde_textos({"nreg": nreg, "isin": "ES0113211835", "empresa": "BBVA", "fecha": fecha, "texto": "La Sociedad comunica información relativa a la ejecución del programa", "enlace": "e"},
+                                            [("u", BBVA_CIERRE if periodo is None else BBVA_INFORME.format(periodo, acumulado, pct))], H2)
+    return inf
+
+
+serie_bbva = [imagen("42954", "2026-09-30", "21 de septiembre y el 30 de septiembre de 2026", "937.716.638,05", "93,77"), imagen("42985", "2026-10-02", None, None, None),
+              imagen("43208", "2026-10-19", "14 de octubre y el 16 de octubre de 2026", "79.043.373,31", "7,90"), imagen("43292", "2026-10-26", "19 de octubre y el 23 de octubre de 2026", "151.046.284,95", "15,10"),
+              imagen("43872", "2026-11-30", "23 de noviembre y el 27 de noviembre de 2026", "477.606.550,43", "47,76"), imagen("43956", "2026-12-09", "30 de noviembre y el 8 de diciembre de 2026", "581.280.004,96", "58,13")]
+ok(all(i["estado"] == "sin_filas" and i["acumulado_eur"] and i["finalizado"] == 0 for i in serie_bbva), "BBVA: sigue «sin filas», con el acumulado y el periodo guardados")
+dec = recompras.importes_declarados(serie_bbva)
+ok("42954" not in dec, "Importe declarado: el primer informe leído solo sirve de base")
+ok(dec["42985"]["importe_eur"] == 62283361.95 and dec["42985"]["dias"] == ["2026-10-01"], f"Importe declarado: cierre del tramo, lo que faltaba hasta el máximo: {dec['42985']}")
+ok(dec["43208"]["importe_eur"] == 79043373.31 and dec["43292"]["importe_eur"] == 72002911.64, "Importe declarado: tramo nuevo, cuenta entero; el siguiente, la diferencia")
+ok(len(dec["43872"]["dias"]) == 25 and dec["43872"]["dias"][0] == "2026-10-26", "Importe declarado: si faltan informes por medio, la diferencia se reparte desde el anterior")
+sem = {x["semana"]: x for x in recompras.serie_semanal([], None, {"43956": dec["43956"]})}
+ok(sorted(sem) == ["2026-11-30", "2026-12-07"] and abs(sem["2026-11-30"]["importe_estimado_eur"] - 103673454.53 * 5 / 7) < 0.01 and sem["2026-12-07"]["acciones"] == 0 and sem["2026-12-07"]["empresas"] == 1,
+   f"Serie: un periodo de dos semanas se reparte por días hábiles, sin acciones: {sem}")
+salto = [serie_bbva[0], dict(serie_bbva[3], pct_programa="61.5")]
+ok(recompras.importes_declarados(salto) == {}, "Importe declarado: un tramo nuevo que aparece muy avanzado no se carga entero a una semana")
+
+# --- 1.1.0: la frase de la semana y la relectura --------------------------------------------------------------
+merlin = dict(base, nreg="44185", isin="M", empresa="Merlin Properties", fecha_comunicado="2026-12-22", estado="sin_filas", acciones="0", precio_medio="", moneda="", importe_estimado_eur="", desde="", hasta="",
+              dias="0", centros="", total_declarado="", coincide="", pct_programa="", finalizado="0", titulo=NO_FINES[0][1])
+endesa = dict(merlin, nreg="44199", isin="N", empresa="Endesa", titulo=NO_FINES[2][1])
+bb = imagen("44166", "2026-12-21", "14 de diciembre y el 18 de diciembre de 2026", "754.791.461,90", "75,48")
+bb0 = imagen("44038", "2026-12-14", "9 de diciembre y el 11 de diciembre de 2026", "665.161.626,18", "66,52")
+d = recompras.calcular([inf_iag, merlin, endesa, bb, bb0], iag, H2, TIPOS)
+frase = recompras.frase_semana(d)
+ok(frase == ("En los últimos siete días, 2 empresas del IBEX 35 han comunicado compras de acciones propias (BBVA e IAG): 2.000 acciones (sin contar las de BBVA, que publica la tabla como imagen) "
+             "y unos 89,6 M€ estimados. Endesa y Merlin Properties han enviado además otros comunicados sobre su programa, sin una tabla de compras que se pueda leer."), f"Frase: solo cuenta quien ha comprado: {frase}")
+ok(d["semana"]["empresas"] == 4 and d["semana"]["empresas_con_compras"] == 2, "JSON: comunicados de la semana y, aparte, empresas con compras")
+frag = recompras.fragmento(dict(d, huella="x"))
+ok("89,6 M€ (declarado)" in frag and "14/12/2026 – 18/12/2026" in frag and "tabla como imagen" in frag and "sin tabla de compras legible" in frag, "Fragmento: BBVA con su periodo e importe declarado; Endesa y Merlin, sin compras")
+with tempfile.TemporaryDirectory() as tmp:
+    antes = [dict(base, nreg="43055", isin="E", empresa="Endesa", fecha_comunicado="2026-10-05", desde="2026-09-28", hasta="2026-09-30", coincide="0", lector="1.0.1", intentos="1")]
+    ops_antes = [{"nreg": "43055", "isin": "E", "empresa": "Endesa", "fecha": "2026-09-28", "centro": "XMAD", "operacion": "compra", "acciones": "330847", "precio": "40", "moneda": "EUR"}]
+    fila_l = [{"nreg": "43055", "fecha": "2026-10-05", "isin": "E", "empresa": "Endesa", "texto": "Programa", "enlace": "e"}]
+    ok([r["nreg"] for r in recompras.pendientes(fila_l, antes)] == ["43055"] and recompras.pendientes(fila_l, [dict(antes[0], coincide="1")]) == [], "Relectura: también lo que no coincidía con su total; lo que coincidía, no")
+    ok([r["nreg"] for r in recompras.pendientes(fila_l, [dict(antes[0], coincide="1", lector="")])] == ["43055"], "Relectura: también lo leído antes de anotar el lector (ACS 43584 había perdido un día)")
+    i2, o2, _ = recompras.recoger(fila_l, antes, ops_antes, H2, local=Path(tmp))
+    ok(i2[0]["estado"] == "leido" and i2[0]["lector"] == "1.0.1" and i2[0]["intentos"] == 2 and o2 == ops_antes, "Relectura fallida: se conserva lo que ya se había leído")
+    (Path(tmp) / "43055.txt").write_text(ENDESA_UN_DIGITO, encoding="utf-8")
+    i3, o3, _ = recompras.recoger([dict(fila_l[0], fecha="2026-11-09")], i2, o2, H2, local=Path(tmp))
+    ok(i3[0]["lector"] == recompras.LECTOR and i3[0]["intentos"] == 1 and i3[0]["coincide"] == 1 and sorted(o["acciones"] for o in o3) == [97, 135, 474], "Relectura correcta: sustituye las filas viejas")
+    recompras.AVISOS.clear()
+    ok(recompras.leer_tipos(Path(tmp) / "no_esta.csv") == {} and any("libras" in x for x in recompras.AVISOS), "Tipos del BCE: si no están, aviso y sigue")
+    (Path(tmp) / "t.csv").write_text("fecha,divisa,unidades_por_euro\n2026-12-18,GBP,0.84\n2026-12-18,BRL,6.1\n", encoding="utf-8")
+    ok(recompras.leer_tipos(Path(tmp) / "t.csv") == {"GBP": {"2026-12-18": 0.84}}, "Tipos del BCE: solo las monedas en que se compra")
 
 print(f"{TOTAL - len(FALLOS)}/{TOTAL} comprobaciones superadas")
 sys.exit(1 if FALLOS else 0)

@@ -2,7 +2,7 @@
 
 Pregunta del lector: ¿qué empresas del IBEX 35 están recomprando acciones propias esta semana, cuántas, a qué precio medio y cuánto llevan ejecutado de su programa?
 
-Estado: **colector completo (1.0.0) en rama `recompras`**, pendiente de fusión y de despliegue. La fase 0 (viabilidad, 18-19/11/2026) está documentada más abajo.
+Estado: en producción desde noviembre de 2026; versión 1.1.0 (27/12/2026, ver al final). La fase 0 (viabilidad, 18-19/11/2026) está documentada más abajo.
 
 ## Fuente y licencia
 
@@ -23,7 +23,7 @@ Reglas: sin listado o sin comunicados de recompra en él, `DatosRaros` y el scri
 
 ## Pruebas y validación
 
-`python recompras/pruebas_recompras.py`: 103 comprobaciones sin red. Fase 0: el lector de filas con textos en la maquetación real de Repsol, IAG, CaixaBank, Ferrovial y ACS, control de la media ponderada frente a `numpy.average`. Fase 1: acumulado del programa con los textos reales de Sabadell, BBVA, CaixaBank y Cellnex; documentos de la página del comunicado; registro de cada informe (documento elegido, importe estimado, coincidencia, estados); pendientes y reintentos; serie semanal (control frente a `pandas`, periodos W-SUN); cálculo, huella estable y fragmento; pasada completa sin red con `--local` y escritura solo con cambios.
+`python recompras/pruebas_recompras.py`: 185 comprobaciones sin red. Fase 0: el lector de filas con textos en la maquetación real de Repsol, IAG, CaixaBank, Ferrovial y ACS, control de la media ponderada frente a `numpy.average`. Fase 1: acumulado del programa con los textos reales de Sabadell, BBVA, CaixaBank y Cellnex; documentos de la página del comunicado; registro de cada informe (documento elegido, importe estimado, coincidencia, estados); pendientes y reintentos; serie semanal (control frente a `pandas`, periodos W-SUN); cálculo, huella estable y fragmento; pasada completa sin red con `--local` y escritura solo con cambios.
 
 Pasada local sin red: `python recompras/recompras.py --salida /tmp/recompras --local CARPETA --fecha AAAA-MM-DD`, con `ibex35.csv` y un `<nreg>.txt` (salida de `pdftotext -layout`) por comunicado en CARPETA. Con los ocho textos de la sonda del 18/11: 7 leídos, 1 sin filas (BBVA), 5 de 5 coinciden con el total declarado, semana de 13.809.506 acciones y 198,7 M€ estimados; la segunda pasada no reescribe nada.
 
@@ -68,3 +68,32 @@ Ampliado el mismo día (25/11/2026):
 - Las fechas sin cero delante (9/28/2026, 10/5/2026) también se reconocen. Dos informes de ArcelorMittal del 12/10 (43124 y 43125) quedaban «sin filas» por eso, y ahora se leen enteros: 206.534 y 300.000 acciones, que coinciden con sus totales.
 - Cada informe anota el `lector` con que se leyó. Lo leído «sin filas» con un lector anterior se relee una vez.
 - Con el estado del servidor del 24/11, de los 23 informes marcados («sin tabla legible» o sin coincidir con su total) cambian solo estos tres: 43205, 43124 y 43125.
+
+## 1.1.0 (27/12/2026): fin de los programas, maquetas sin leer e importes incompletos
+
+Se encontró al preparar las tarjetas. La página publicada decía tres cosas que no eran:
+
+**1. Programas terminados y en curso.** La regla buscaba «finalización del programa» en el texto. Repsol (44173) y CaixaBank (44204) lo dicen de otra manera («se produce su finalización», «ha quedado finalizado») y salían en curso. Merlin (44185) anuncia un programa nuevo que menciona su futura «finalización», y salía como terminado. Ahora manda el título (`fin_en_titulo`) y, si calla, valen solo las frases que lo dan por hecho (`FIN_TEXTO`). Terminar un tramo no es terminar el programa. La regla se aplica también a lo ya leído, sin releerlo.
+
+**2. Tablas que sí se podían leer.** De los 77 comunicados «sin filas» que no son de BBVA, 39 tenían su tabla en texto. El lector no reconocía:
+- el día de una cifra con el mes en letras (`2-nov.-26`, Endesa); en las semanas que cruzaban el día 10 leía solo una parte;
+- el año en dos cifras (`19/06/26`, Amadeus y Colonial);
+- la fecha sin año (`11-jun`, Inditex): se pone el del comunicado;
+- las filas sin centro ni ISIN (Fluidra y Amadeus): valen si dicen «compra» y no son una frase;
+- la cabecera en día/mes con las filas en mes/día (ArcelorMittal 41723, 41618 y 41470).
+
+En los que declaran total, la suma coincide. Los demás son anuncios, prórrogas y reducciones de capital: no llevan compras.
+
+Regresión del 27/12/2026: lector viejo y nuevo sobre el texto real de 419 informes de los 420 que el servidor había leído (el otro no tiene documento). 371 dan las mismas filas y 48 cambian. De esos 48, los 24 que declaran total pasan a coincidir con él. Ninguno empeora.
+
+**3. El importe semanal se quedaba corto.** La semana del 14/12/2026 publicaba 136,4 M€ y son 243,3:
+- **BBVA** publica la tabla como imagen, pero declara el importe acumulado. El de cada informe es la diferencia con el anterior (`importes_declarados`), repartida por días hábiles. El que cierra un tramo no da el acumulado, sino que se ha alcanzado el máximo: vale lo mismo. El primer informe leído de una empresa solo sirve de base.
+- **IAG** compra también en Londres, en libras, y esas filas quedaban fuera. Se convierten con el tipo de referencia del BCE de cada día, que `divisas` deja en `<datos>/divisas/datos/serie.csv`. Si no está, aviso e importe «(solo euros)», como antes.
+
+La frase de la semana ya no cuenta como compras los avisos de un programa (Endesa y Merlin, el 22/12).
+
+**Relectura.** Al cambiar `LECTOR` se releen una vez los comunicados «sin filas», los que no suman lo que declaran y los leídos antes de anotar el lector (a ACS 43584 le faltaba el último día). Si la descarga falla, se conserva lo leído. Con el estado del servidor del 24/12 son 193, más 211 del listado sin leer todavía: a 40 por pasada, once pasadas, de lo más reciente a lo más antiguo. La primera ya corrige desde el 02/11/2026, que es lo que enseña la página. Para tenerlo todo en una: `python recompras/recompras.py --salida $ESPEC_DATOS_DIR/recompras --max 450` (una media hora, con un segundo entre peticiones).
+
+**JSON**: los nombres se mantienen. Nuevos: `importe_origen` en cada informe («tabla», «tabla y tipos del BCE», «tabla, solo euros» o «acumulado declarado») y `semana.empresas_con_compras`. `informes.csv` añade `acumulado_eur` al final.
+
+**Sigue igual**: IAG 43801 y 43218 no suman lo que declara su propio anexo (a la tabla de resumen le falta una fila) y salen «a verificar».
