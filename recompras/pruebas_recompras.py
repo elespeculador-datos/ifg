@@ -170,7 +170,7 @@ ok(filas.totales_declarados("sin totales\n") == [], "Sin línea Total")
 # =========================================================================== Colector (fase 1): recompras.py
 import json
 import tempfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import recompras  # noqa: E402
@@ -262,7 +262,25 @@ d = recompras.calcular([base, viejo, otro, antiguo, roto], ops, HOY)
 ok([x["empresa"] for x in d["semana"]["informes"]] == ["Alfa"] and d["semana"]["acciones"] == 150 and d["semana"]["importe_estimado_eur"] == 1600.0, "Calcular: la semana toma el último informe de cada empresa en siete días; los errores no cuentan")
 ok([x["empresa"] for x in d["en_curso"]["programas"]] == ["Alfa"] and [x["empresa"] for x in d["en_curso"]["terminados"]] == ["Beta"], "Calcular: en curso a 45 días, con los terminados aparte y los de hace meses fuera")
 ok(d["en_curso"]["programas"][0]["pct_programa"] == 40.5 and d["en_curso"]["programas"][0]["coincide"] is True and d["en_curso"]["programas"][0]["centros"] == ["CEUX", "XMAD"], "Calcular: tipos convertidos en la ficha de cada informe")
-ok(d["serie"]["n_semanas"] == 1 and d["serie"]["ultima_completa"]["semana"] == "2026-11-09" and d["serie"]["percentil_ultima"] is None, "Calcular: solo las semanas completas cuentan; sin percentil todavía")
+# Una semana se da por cerrada doce días después de su lunes (caso real del 29/12/2026: el martes siguiente faltaban informes).
+ok(d["serie"]["n_semanas"] == 0 and d["serie"]["ultima_completa"] is None and d["serie"]["percentil_ultima"] is None,
+   "Calcular: diez días después de su lunes, la semana del 09/11 todavía no cuenta como completa")
+d20 = recompras.calcular([base, viejo, otro, antiguo, roto], ops, date(2026, 11, 20))
+d21 = recompras.calcular([base, viejo, otro, antiguo, roto], ops, date(2026, 11, 21))
+ok(d20["serie"]["n_semanas"] == 0 and d21["serie"]["n_semanas"] == 1 and d21["serie"]["ultima_completa"]["semana"] == "2026-11-09" and d21["serie"]["percentil_ultima"] is None,
+   "Calcular: la semana cuenta desde el día doce, ni uno antes; sin percentil todavía")
+ok(recompras.DIAS_SEMANA_COMPLETA == 12 and len(d["serie"]["semanas"]) == len(d21["serie"]["semanas"]) >= 1, "Calcular: la tabla sigue enseñando las semanas recientes aunque no estén cerradas")
+# Serie larga: 60 semanas de un informe cada una; la del lunes anterior y la que está en curso quedan fuera del percentil.
+lunes0 = date(2025, 10, 6)
+ops_largas = [{"nreg": f"L{k}", "isin": "A", "empresa": "Alfa", "fecha": (lunes0 + timedelta(days=7 * k)).isoformat(), "centro": "XMAD", "operacion": "compra", "acciones": str(100 + k),
+               "precio": "10", "moneda": "EUR"} for k in range(60)]
+martes = lunes0 + timedelta(days=7 * 59 + 1)     # martes de la semana 59: la 58 acaba de terminar y aún llegan informes
+dl = recompras.calcular([], ops_largas, martes)
+ok(dl["serie"]["n_semanas"] == 58 and dl["serie"]["ultima_completa"]["semana"] == (lunes0 + timedelta(days=7 * 57)).isoformat() and dl["serie"]["percentil_ultima"] == 100.0,
+   f"Calcular: el martes, la última semana cerrada es la de hace dos lunes, no la que acaba de terminar ({dl['serie']['n_semanas']}, {dl['serie']['ultima_completa']})")
+fl = recompras.fragmento(dict(dl, huella="x"))
+ok(f"La última semana con los informes ya recibidos, la del {recompras._fecha_es(dl['serie']['ultima_completa']['semana'])}, está en el percentil 100 de la serie." in fl
+   and "se da por cerrada doce días después de su lunes" in fl and "última semana completa" not in fl, "Fragmento: el percentil dice de qué semana es y por qué no es la última")
 ok(d["cobertura"] == {"informes_leidos": 4, "informes_sin_filas": 0, "informes_error": 1, "coinciden": 4, "no_coinciden": 0, "primer_comunicado": "2026-09-01"}, "Calcular: cobertura")
 h1 = recompras.huella(d)
 d2 = recompras.calcular([base, viejo, otro, antiguo, roto], ops, date(2026, 11, 20))

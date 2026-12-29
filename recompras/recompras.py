@@ -48,7 +48,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import filas  # noqa: E402
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 PAGES = os.environ.get("ESPEC_DATOS_BASE", "https://elespeculador-datos.github.io/ifg/").rstrip("/") + "/recompras/"
 WEB = "https://elespeculador.com"
 CNMV = "https://www.cnmv.es"
@@ -63,6 +63,11 @@ DIAS_EN_CURSO = 45
 PCT_PRIMER_INFORME = 30.0   # tope del porcentaje ejecutado con que se da por bueno el primer informe de un tramo
 DIAS_TIPO = 7       # antigüedad máxima del tipo del BCE con que se convierte una compra en otra moneda
 SEMANAS_TABLA = 8
+# Una semana se da por cerrada doce días después de su lunes: es la regla de la tarjeta (tarjetas/LEEME.md, medida del
+# 27/12/2026: a los diez días faltaba por comunicar el 12 % del importe de mediana; a los quince, nada). Hasta la 1.1.0
+# contaba como completa desde el lunes siguiente, con buena parte de los informes sin llegar: el martes 29/12/2026 la
+# página daba la semana del 21/12, con 5 de 9 empresas, como «última semana completa, percentil 2».
+DIAS_SEMANA_COMPLETA = 12
 SEMANAS_PERCENTIL = 52
 AVISOS: list[str] = []
 
@@ -592,7 +597,7 @@ def calcular(informes: list[dict], operaciones: list[dict], hoy: date, tipos: di
     semana = ultimo_por_empresa(informes, desde_semana)
     en_curso = ultimo_por_empresa(informes, desde_curso)
     serie = serie_semanal(operaciones, tipos, declarados)
-    completas = [s for s in serie if s["semana"] < (hoy - timedelta(days=hoy.weekday())).isoformat()]
+    completas = [s for s in serie if s["semana"] <= (hoy - timedelta(days=DIAS_SEMANA_COMPLETA)).isoformat()]
     ultima = completas[-1] if completas else None
     pct = percentil(ultima["importe_estimado_eur"], [s["importe_estimado_eur"] for s in completas]) if ultima else None
 
@@ -740,7 +745,8 @@ def fragmento(d: dict) -> str:
         for s in reversed(d["serie"]["semanas"]))
     serie = d["serie"]
     if serie["n_semanas"] >= SEMANAS_PERCENTIL and serie["percentil_ultima"] is not None:
-        pct_txt = f"La última semana completa está en el percentil {serie['percentil_ultima']:.0f} de la serie."
+        pct_txt = (f"La última semana con los informes ya recibidos, la del {_fecha_es(serie['ultima_completa']['semana'])}, "
+                   f"está en el percentil {serie['percentil_ultima']:.0f} de la serie.")
     else:
         pct_txt = (f"La serie empieza el {_fecha_es(serie['desde'])}; el percentil histórico se publicará cuando haya {SEMANAS_PERCENTIL} semanas completas "
                    f"(hay {serie['n_semanas']})." if serie["desde"] else "Todavía no hay semanas completas en la serie.")
@@ -768,7 +774,7 @@ def fragmento(d: dict) -> str:
 <h3>Ritmo semanal de recompra del IBEX 35 (estimado)</h3>
 <table class="espec-tabla"><thead><tr><th>Semana (lunes)</th><th class="n">Empresas</th><th class="n">Acciones</th><th class="n">Importe estimado</th></tr></thead>
 <tbody>{filas_serie or '<tr><td colspan="4">Sin operaciones leídas todavía.</td></tr>'}</tbody></table>
-<p class="espec-nota">{e(pct_txt)} La semana en curso aparece incompleta hasta que las empresas envían su informe (normalmente el lunes o el martes siguientes).</p>
+<p class="espec-nota">{e(pct_txt)} Las dos semanas más recientes aparecen incompletas: las empresas envían su informe a lo largo de la semana siguiente, y aquí una semana se da por cerrada doce días después de su lunes.</p>
 <h3>Cómo se lee</h3>
 <p>Cada empresa con un programa de recompra en marcha envía a la CNMV, como «Otra Información Relevante», un informe con las compras de la semana anterior: fecha, centro de negociación, número de acciones y precio medio ponderado (art. 2 del Reglamento Delegado (UE) 2016/1052). El Especulador lee la tabla diaria de cada informe, suma las acciones y las contrasta con el total que declara el propio documento cuando lo hay; si no coinciden, la fila se marca «a verificar». El importe estimado es acciones × precio medio del informe: una estimación, no la cifra oficial. Las compras en libras de IAG en Londres se pasan a euros con el tipo de referencia del Banco Central Europeo de cada día. BBVA publica la tabla como imagen y no se puede leer: su importe sale de restar los acumulados que declara en cada informe («declarado»), se reparte por días hábiles si el periodo abarca dos semanas, y sus acciones no entran en la suma. El porcentaje ejecutado es el que la empresa declara sobre el importe máximo del programa; cuando no lo declara, la casilla queda vacía. Un programa pasa a «terminado» cuando la empresa lo comunica.</p>
 <p class="espec-nota">Históricamente, los programas de recompra reducen el número de acciones en circulación; nada de esta página anticipa lo que hará una cotización ni es una recomendación de inversión. Datos reproducidos fielmente de la CNMV y gratuitos en cnmv.es; tipos de cambio del BCE, sin modificar. Informes con tabla leída: {cob['informes_leidos']} (comunicados sin tabla legible: {cob['informes_sin_filas']}; sin coincidir con el total declarado: {cob['no_coinciden']}). Actualizado el {_fecha_es(d['fecha'])}.</p>

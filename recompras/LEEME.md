@@ -2,7 +2,7 @@
 
 Pregunta del lector: ¿qué empresas del IBEX 35 están recomprando acciones propias esta semana, cuántas, a qué precio medio y cuánto llevan ejecutado de su programa?
 
-Estado: en producción desde noviembre de 2026; versión 1.1.0 (27/12/2026, ver al final). La fase 0 (viabilidad, 18-19/11/2026) está documentada más abajo.
+Estado: en producción desde noviembre de 2026; versión 1.1.1 (29/12/2026, ver al final). La fase 0 (viabilidad, 18-19/11/2026) está documentada más abajo.
 
 ## Fuente y licencia
 
@@ -16,7 +16,7 @@ Licencia: nota legal de la CNMV, verificada el 02/11/2026 (reproducción fiel ci
 2. Para cada comunicado que no haya leído (memoria en `datos/informes.csv`), abre su página en la CNMV, descarga hasta tres documentos `verdocumento`, pasa cada PDF por `pdftotext -layout` y se queda con el primero que tenga filas. Hasta 40 comunicados por pasada (`--max`), con un segundo de pausa entre peticiones; un error de red se reintenta en las pasadas siguientes hasta tres veces.
 3. `filas.py` lee la tabla diaria (fecha, centro, acciones, precio; ver fase 0) y `resumen_programa()` extrae del texto el porcentaje ejecutado del importe máximo, el importe acumulado en euros, las acciones acumuladas, el porcentaje del capital y si el programa ha terminado (patrones vistos en Sabadell, BBVA, CaixaBank, Cellnex y Ferrovial; lo que no consta queda vacío).
 4. Cada informe queda en `datos/informes.csv` con su estado: `leido` (con filas), `sin_filas` (tabla como imagen: solo el acumulado del texto; caso BBVA), `sin_texto` (sin documento) o `error`. La suma de acciones se contrasta con el total que declara el documento (`coincide`); si no coincide, la fila sale «a verificar» y el flujo avisa (`::warning::`). Las filas diarias van a `datos/operaciones.csv`.
-5. Cálculo (`datos/ultima.json`): **semana** = último informe de cada empresa comunicado en los últimos siete días (acciones, precio medio ponderado, importe estimado = acciones × precio medio, periodo, programa ejecutado); **en curso** = último informe de cada empresa en 45 días, con los programas terminados aparte; **serie semanal** del IBEX (`datos/semanal.csv`, semanas ISO por su lunes: empresas, acciones, importe estimado de las filas en euros), con percentil débil de la última semana completa cuando haya 52 (hasta entonces el fragmento lo dice). Si una empresa compra en varias monedas (IAG: libras en Londres y euros en Madrid), el importe estimado solo suma las filas en euros y la tabla lo marca «(solo euros)».
+5. Cálculo (`datos/ultima.json`): **semana** = último informe de cada empresa comunicado en los últimos siete días (acciones, precio medio ponderado, importe estimado = acciones × precio medio, periodo, programa ejecutado); **en curso** = último informe de cada empresa en 45 días, con los programas terminados aparte; **serie semanal** del IBEX (`datos/semanal.csv`, semanas ISO por su lunes: empresas, acciones, importe estimado de las filas en euros), con percentil débil de la última semana cerrada cuando haya 52 (hasta entonces el fragmento lo dice). Una semana se da por cerrada doce días después de su lunes (desde la 1.1.1; ver al final). Si una empresa compra en varias monedas (IAG: libras en Londres y euros en Madrid), el importe estimado solo suma las filas en euros y la tabla lo marca «(solo euros)».
 6. Salida: `fragmento-wp.html` entre `<!-- recompras:inicio HUELLA -->` y `<!-- recompras:fin -->` (frase de la semana, tabla de comunicados de siete días, programas en curso, ritmo semanal, cómo se lee, JSON-LD Dataset), `index.html` y `datos/ultima.json`. La huella (SHA-256, 12 caracteres) no depende de la fecha de la pasada ni de los bordes de la ventana: solo cambia con comunicados u operaciones nuevos, así la página no se reescribe cada día. El estado (`informes.csv`, `operaciones.csv`, `semanal.csv`) se guarda en cada pasada.
 
 Reglas: sin listado o sin comunicados de recompra en él, `DatosRaros` y el script se para sin escribir (`servidor/ejecutar.sh` abre la incidencia `recompras-fallido`); si ningún comunicado se ha podido leer nunca, también. Un comunicado sin documento o con tabla ilegible no para nada: sale con su estado.
@@ -97,3 +97,14 @@ La frase de la semana ya no cuenta como compras los avisos de un programa (Endes
 **JSON**: los nombres se mantienen. Nuevos: `importe_origen` en cada informe («tabla», «tabla y tipos del BCE», «tabla, solo euros» o «acumulado declarado») y `semana.empresas_con_compras`. `informes.csv` añade `acumulado_eur` al final.
 
 **Sigue igual**: IAG 43801 y 43218 no suman lo que declara su propio anexo (a la tabla de resumen le falta una fila) y salen «a verificar».
+
+## 1.1.1 (29/12/2026): la «última semana completa» no lo estaba
+
+Hasta la 1.1.0 una semana contaba como completa desde el lunes siguiente. Los informes de esa semana llegan a lo largo de la siguiente, así que cada lunes y cada martes la página daba como «última semana completa» una a la que le faltaba buena parte. El martes 29/12/2026 decía «la última semana completa está en el percentil 2»: era la del 21/12, con 32,3 M€ y 5 de las 9 empresas.
+
+Ahora una semana se da por cerrada doce días después de su lunes (`DIAS_SEMANA_COMPLETA`). Es la regla de la tarjeta (`tarjetas/LEEME.md`): medido el 27/12/2026 sobre 35 semanas, a los diez días faltaba por comunicar el 12 % del importe de mediana y, a los quince, nada. Con la serie publicada del 29/12, la última semana cerrada pasa a ser la del 14/12 (244,0 M€, percentil 19).
+
+- `serie.ultima_completa`, `serie.percentil_ultima` y `serie.n_semanas` de `ultima.json` siguen llamándose igual y usan la regla nueva.
+- La tabla de la página sigue enseñando las ocho últimas semanas, cerradas o no. El texto dice de qué semana es el percentil y por qué las dos más recientes aparecen incompletas.
+- No cambian `semanal.csv`, los informes ni el lector (`LECTOR` sigue en 1.1.0: no hay que releer nada).
+- Pruebas: 189 comprobaciones (eran 185); 7 mutaciones detectadas.
