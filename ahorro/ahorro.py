@@ -45,7 +45,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 CABECERAS = {"User-Agent": "Mozilla/5.0 (El Especulador, datos abiertos)"}
 ESPERAS = [15, 30, 60, 120]
 
@@ -63,14 +63,21 @@ CLAVE_BCE = "M.ES+U2.B.L21+L22.A+F.R.A.2250.EUR.N"
 NOMBRES = {"es_vista": "Depósitos a la vista (España)", "es_plazo_1a": "Depósitos a plazo hasta 1 año (España)",
            "ea_vista": "Depósitos a la vista (zona euro)", "ea_plazo_1a": "Depósitos a plazo hasta 1 año (zona euro)"}
 
-# --- INE, API Tempus3. IPC general nacional, variación anual. El nombre de la serie se comprueba
-# en cada pasada: si el INE renumera, el script se para en vez de publicar otra cosa.
-INE_SERIE = "IPC251856"
+# --- INE, API Tempus3. IPC general nacional, variación anual (base 2025, en vigor desde enero de 2026). El nombre,
+# la estadística y el código de la serie se comprueban en cada pasada: si el INE renumera, el script se para en vez
+# de publicar otra cosa.
+INE_SERIE = "IPC290750"
 INE_API = f"https://servicios.ine.es/wstempus/js/ES/DATOS_SERIE/{INE_SERIE}"
 INE_META = f"https://servicios.ine.es/wstempus/js/ES/SERIE/{INE_SERIE}"
-# Si la serie se queda antigua (el INE cambia de base cada cinco años y renumera), se busca en la tabla
-# de grupos especiales la serie «Índice general · Variación anual» y se avisa para actualizar el código.
-INE_TABLA = "67260"
+# Si la serie se queda antigua (el INE cambia de base cada cinco años y renumera), se busca en la tabla «Tasa de
+# variación del índice general nacional» del IPC la serie «Índice general · Variación anual» y se avisa para
+# actualizar el código. Solo vale si es la misma estadística: código IPC y los mismos valores que la serie
+# configurada en los meses que comparten. Hasta la versión 1.0.1 el respaldo era la tabla 67260, que es del IPC
+# armonizado (IPCA), y con la serie IPC251856 parada en diciembre de 2025 se publicó el IPCA como si fuera el IPC.
+INE_TABLA = "76134"
+INE_OPERACION = "30138"  # código IOE del IPC; el del IPC armonizado es 30180
+INE_CODIGO = re.compile(r"IPC\d+")  # las series del IPC armonizado empiezan por IPCA
+RESPALDO_MESES_COMUNES = 24
 INE_TABLA_API = f"https://servicios.ine.es/wstempus/js/ES/DATOS_TABLA/{INE_TABLA}"
 INE_PORTAL = "https://www.ine.es/dyngs/INEbase/es/operacion.htm?c=Estadistica_C&cid=1254736176802&menu=ultiDatos&idp=1254735976607"
 INE_NOMBRE_DEBE = ("índice general", "variación anual")
@@ -155,15 +162,28 @@ def descargar_ine(hoy: date | None = None) -> tuple[str, str]:
     meta = _get(INE_META, params={"det": "2"}, aceptar="application/json").text
     datos = _get(INE_API, params={"date": DESDE.replace("-", "") + "01:"}, aceptar="application/json").text
     if hoy is not None:
-        try:
-            ultimo = leer_ine(meta, datos)["mes"].iloc[-1]
-        except DatosRaros:
-            ultimo = None
-        if ultimo is None or (hoy - date(int(ultimo[:4]), int(ultimo[5:7]), 28)).days > 75:
+        propia = leer_ine(meta, datos)  # si la serie configurada no se puede leer, se para: no hay con qué comparar el respaldo
+        ultimo = propia["mes"].iloc[-1]
+        if (hoy - date(int(ultimo[:4]), int(ultimo[5:7]), 28)).days > 75:
             AVISOS.append(f"La serie {INE_SERIE} del INE se queda en {ultimo}: se usa la tabla {INE_TABLA} de respaldo (actualizar INE_SERIE)")
             tabla = _get(INE_TABLA_API, params={"date": DESDE.replace("-", "") + "01:"}, aceptar="application/json").text
-            return meta, serie_de_tabla(tabla)
+            return meta, respaldo_ine(meta, propia, tabla)
     return meta, datos
+
+
+def respaldo_ine(meta: str, propia: pd.DataFrame, tabla: str) -> str:
+    """Serie de la tabla de respaldo, solo si continúa la configurada: mismos valores en todos los meses que comparten."""
+    datos = serie_de_tabla(tabla)
+    otra = leer_ine(meta, datos)
+    junta = propia.merge(otra, on="mes", suffixes=("_propia", "_respaldo"))
+    if len(junta) < RESPALDO_MESES_COMUNES:
+        raise DatosRaros(f"La tabla {INE_TABLA} del INE solo comparte {len(junta)} meses con la serie {INE_SERIE}: no se puede comprobar que la continúe")
+    distintos = junta[(junta["valor_propia"] - junta["valor_respaldo"]).abs() > 0.049]
+    if len(distintos):
+        muestra = ", ".join(f"{r.mes}: {r.valor_propia} y {r.valor_respaldo}" for r in distintos.tail(3).itertuples())
+        raise DatosRaros(f"La tabla {INE_TABLA} del INE no continúa la serie {INE_SERIE}: {len(distintos)} meses con otro valor ({muestra}). "
+                         "No es la misma estadística")
+    return datos
 
 
 def serie_de_tabla(texto: str) -> str:
@@ -176,6 +196,10 @@ def serie_de_tabla(texto: str) -> str:
                   and all(t in str(f.get("Nombre", "")).lower() for t in INE_NOMBRE_DEBE)]
     if not candidatas:
         raise DatosRaros(f"En la tabla {INE_TABLA} del INE no hay ninguna serie «índice general, variación anual»")
+    if len(candidatas) > 1:  # una tabla con comunidades o provincias: solo vale la nacional, y solo si es una
+        candidatas = [f for f in candidatas if str(f.get("Nombre", "")).strip().lower().startswith("nacional")]
+    if len(candidatas) != 1:
+        raise DatosRaros(f"En la tabla {INE_TABLA} del INE hay {len(candidatas)} series nacionales «índice general, variación anual»: tiene que haber una")
     f = candidatas[0]
     return json.dumps({"COD": f.get("COD"), "Nombre": f.get("Nombre"), "Data": f.get("Data", [])})
 
@@ -191,6 +215,14 @@ def leer_ine(meta: str, datos: str) -> pd.DataFrame:
     bajo = nombre.lower()
     if not all(t in bajo for t in INE_NOMBRE_DEBE):
         raise DatosRaros(f"La serie {INE_SERIE} del INE se llama «{nombre}»: no es el índice general en variación anual")
+    # El IPC armonizado (IPCA) tiene una serie con el mismo nombre: se distingue por la estadística y por el código
+    operacion = (m.get("Operacion") if isinstance(m, dict) else None) or {}
+    ioe = str(operacion.get("Cod_IOE") or "") if isinstance(operacion, dict) else ""
+    if ioe and ioe != INE_OPERACION:
+        raise DatosRaros(f"La serie {INE_SERIE} del INE es de «{operacion.get('Nombre')}» (IOE {ioe}), no del IPC")
+    codigo = str((d if isinstance(d, dict) else {}).get("COD") or (m if isinstance(m, dict) else {}).get("COD") or "")
+    if codigo and not INE_CODIGO.fullmatch(codigo):
+        raise DatosRaros(f"La serie «{codigo}» del INE no es del IPC (su código tendría que ser IPC y un número)")
     filas = d.get("Data") if isinstance(d, dict) else d
     if not isinstance(filas, list) or not filas:
         raise DatosRaros("El INE no ha devuelto datos")
@@ -207,6 +239,7 @@ def leer_ine(meta: str, datos: str) -> pd.DataFrame:
         raise DatosRaros(f"El IPC del INE trae {len(df)} meses: demasiado pocos desde 2003")
     if ((df["valor"] < -5) | (df["valor"] > 30)).any():
         raise DatosRaros("Inflación fuera del rango -5 % a 30 %: la serie no es la variación anual")
+    df.attrs["serie"] = codigo or None
     return df
 
 
@@ -423,7 +456,7 @@ def calcular(bce: pd.DataFrame, ipc: pd.DataFrame, euribor: pd.DataFrame, letras
     f = comun.loc[mes]
     res = {"mes": mes, "mes_ipc": ipc["mes"].iloc[-1], "mes_bce": bce[bce["serie"] == "es_plazo_1a"]["mes"].iloc[-1],
            "mes_euribor": euribor["mes"].iloc[-1] if len(euribor) else None, "ipc": _r(f["ipc"]), "ipc_ultimo": _r(ipc["valor"].iloc[-1]),
-           "tipos": {}, "reales": {}}
+           "ipc_serie": ipc.attrs.get("serie"), "tipos": {}, "reales": {}}
     ultimo_dia_mes = (datetime.strptime(mes, "%Y-%m").date().replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
     res["desfase_dias"] = (hoy - ultimo_dia_mes).days
     if res["desfase_dias"] > 75:
@@ -464,7 +497,7 @@ def _mes_menos(mes: str, n: int) -> str:
 
 def huella(res: dict) -> str:
     base = {n: [v["mes"], v["tipo"], v.get("real")] for n, v in res["tipos"].items()}
-    base["ipc"] = [res["mes_ipc"], res["ipc_ultimo"]]
+    base["ipc"] = [res["mes_ipc"], res["ipc_ultimo"], res.get("ipc_serie")]
     base["letras"] = [res["letras_12m"]["fecha"], res["letras_12m"]["marginal"]] if res.get("letras_12m") else None
     base["version"] = VERSION
     return hashlib.sha256(json.dumps(base, sort_keys=True).encode()).hexdigest()[:12]
@@ -620,7 +653,8 @@ def escribir(res: dict, hoy: date, salida: Path, forzar: bool = False) -> bool:
         "version": VERSION, "fecha_publicacion": fecha_pub, "mes": res["mes"], "mes_ipc": res["mes_ipc"], "mes_bce": res["mes_bce"],
         "mes_euribor": res["mes_euribor"], "desfase_dias": res["desfase_dias"],
         "comprobado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "huella": nueva,
-        "ipc": res["ipc"], "ipc_ultimo": res["ipc_ultimo"], "tipos": res["tipos"], "letras_12m": res.get("letras_12m"),
+        "ipc": res["ipc"], "ipc_ultimo": res["ipc_ultimo"], "ipc_serie": res.get("ipc_serie"), "tipos": res["tipos"],
+        "letras_12m": res.get("letras_12m"),
         "fuente": "BCE (MIR), INE (IPC), Banco de España a través del BOE (euríbor), Tesoro Público (letras)",
         "condiciones": "Series reproducidas sin modificar, citando la fuente; rentabilidad real, percentiles y rachas son cálculos de "
                        "El Especulador (CC BY 4.0). Contenido informativo; no es asesoramiento financiero.",
