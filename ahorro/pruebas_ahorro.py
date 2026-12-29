@@ -137,6 +137,91 @@ def prueba_ine():
             ok(False, f"INE: {nombre} debería parar")
         except ahorro.DatosRaros:
             ok(True, "")
+    prueba_ine_estadistica()
+
+
+def _para(f, texto: str, contiene: str = "") -> None:
+    try:
+        f()
+        ok(False, f"{texto}: debería parar")
+    except ahorro.DatosRaros as e:
+        ok(contiene in str(e), f"{texto}: para, pero el mensaje no dice «{contiene}» ({e})")
+
+
+def prueba_ine_estadistica():
+    """El IPC armonizado (IPCA) tiene una serie con el mismo nombre que la del IPC: ni la serie ni el respaldo pueden ser suyos.
+    Caso real del 29/12/2026: con la serie IPC251856 parada en diciembre de 2025, el respaldo era la tabla 67260, del IPCA."""
+    nombre = "Nacional. Índice general. Variación anual. "
+    meses = MESES + ["2026-10"]
+    valores = ipc_valores()
+    def fila(m, v): return {"Fecha": 0, "Anyo": int(m[:4]), "FK_Periodo": int(m[5:7]), "Valor": v, "Secreto": False}
+    def meta(ioe="30138", cod="IPC290750"): return json.dumps({"Id": 290750, "COD": cod, "Nombre": nombre, "Operacion": {"Cod_IOE": ioe, "Nombre": "Índice de Precios de Consumo (IPC)" if ioe == "30138" else "Índice de Precios de Consumo Armonizado (IPCA)"}})
+    def datos(cod="IPC290750", hasta=None, mas=0.0, desde=0):
+        n = len(meses) if hasta is None else hasta
+        return json.dumps({"COD": cod, "Nombre": nombre, "Data": [fila(m, round(v + mas, 1)) for m, v in list(zip(meses, valores))[desde:n]]})
+    def tabla(cod="IPC290750", mas=0.0, nombre_serie=nombre, desde=0, otras=()):
+        return json.dumps([{"COD": "IPC290752", "Nombre": "Nacional. Índice general. Variación mensual. ", "Data": []},
+                           {"COD": cod, "Nombre": nombre_serie, "Data": json.loads(datos(cod, mas=mas, desde=desde))["Data"]}, *otras])
+    ipc = ahorro.leer_ine(meta(), datos())
+    ok(ipc.attrs.get("serie") == "IPC290750" and ipc["mes"].iloc[-1] == "2026-10", "INE: la serie leída guarda su código")
+    ok(ahorro.leer_ine(*json_ine()).attrs.get("serie") is None, "INE: sin código en la respuesta, la serie queda sin código")
+    _para(lambda: ahorro.leer_ine(meta(ioe="30180"), datos()), "INE: serie de la estadística del IPC armonizado", "no del IPC")
+    _para(lambda: ahorro.leer_ine(meta(), datos(cod="IPCA8090")), "INE: código de serie del IPC armonizado", "IPCA8090")
+    _para(lambda: ahorro.leer_ine(meta(cod="IPCA8090"), json.dumps({"Nombre": nombre, "Data": json.loads(datos())["Data"]})),
+          "INE: código del IPC armonizado en los metadatos", "IPCA8090")
+    # --- respaldo: solo si continúa la serie configurada
+    vieja = ahorro.leer_ine(meta(), datos(hasta=len(meses) - 10))   # la configurada se quedó diez meses atrás
+    buena = ahorro.respaldo_ine(meta(), vieja, tabla(cod="IPC999001"))
+    leida = ahorro.leer_ine(meta(), buena)
+    ok(leida["mes"].iloc[-1] == "2026-10" and leida.attrs.get("serie") == "IPC999001" and len(leida) == len(meses), "INE: el respaldo que continúa la serie se acepta y trae los meses nuevos")
+    _para(lambda: ahorro.respaldo_ine(meta(), vieja, tabla(cod="IPCA8090")), "INE: respaldo con código del IPC armonizado", "IPCA8090")
+    _para(lambda: ahorro.respaldo_ine(meta(), vieja, tabla(cod="IPC999001", mas=0.1)), "INE: respaldo con otros valores (el caso del IPCA)", "no continúa la serie")
+    una_distinta = json.loads(tabla(cod="IPC999001"))
+    una_distinta[1]["Data"][40]["Valor"] = round(una_distinta[1]["Data"][40]["Valor"] + 0.1, 1)
+    _para(lambda: ahorro.respaldo_ine(meta(), vieja, json.dumps(una_distinta)), "INE: respaldo con un solo mes distinto", "1 meses con otro valor")
+    corta = ahorro.leer_ine(meta(), datos(hasta=120))               # la configurada acaba pronto: el respaldo casi no la pisa
+    n = ahorro.RESPALDO_MESES_COMUNES
+    _para(lambda: ahorro.respaldo_ine(meta(), corta, tabla(cod="IPC999001", desde=120 - (n - 1))),
+          "INE: respaldo que comparte un mes menos de los exigidos", "solo comparte")
+    ok(json.loads(ahorro.respaldo_ine(meta(), corta, tabla(cod="IPC999001", desde=120 - n)))["COD"] == "IPC999001",
+       "INE: respaldo con los meses comunes justos, e iguales, se acepta")
+    # --- tabla con comunidades: solo la nacional, y solo una
+    ccaa = [{"COD": "IPC293659", "Nombre": "Andalucía. Índice general. Variación anual. ", "Data": json.loads(datos(mas=0.3))["Data"]}]
+    ok(json.loads(ahorro.serie_de_tabla(tabla(cod="IPC999001", otras=ccaa)))["COD"] == "IPC999001", "INE: de una tabla con comunidades sale la serie nacional")
+    _para(lambda: ahorro.serie_de_tabla(tabla(cod="IPC999001", nombre_serie="Aragón. Índice general. Variación anual. ", otras=ccaa)),
+          "INE: tabla con varias series y ninguna nacional", "0 series nacionales")
+    _para(lambda: ahorro.serie_de_tabla(tabla(cod="IPC999001", otras=[{"COD": "IPC999002", "Nombre": nombre, "Data": []}])),
+          "INE: tabla con dos series nacionales", "2 series nacionales")
+    # --- descarga: la tabla solo se pide si la serie se ha quedado antigua
+    pedidas = []
+    class Resp:
+        def __init__(self, t): self.text = t
+    def falso(respuestas):
+        def _get(url, params=None, aceptar="*/*", **k):
+            pedidas.append(url)
+            return Resp(respuestas[url])
+        return _get
+    original, avisos = ahorro._get, list(ahorro.AVISOS)
+    try:
+        ahorro._get = falso({ahorro.INE_META: meta(), ahorro.INE_API: datos(), ahorro.INE_TABLA_API: tabla(cod="IPCA8090", mas=0.2)})
+        m, d = ahorro.descargar_ine(date(2026, 11, 17))
+        ok(json.loads(d)["COD"] == "IPC290750" and ahorro.INE_TABLA_API not in pedidas, "INE: con la serie al día no se toca la tabla de respaldo")
+        ahorro._get = falso({ahorro.INE_META: meta(), ahorro.INE_API: datos(hasta=len(meses) - 10), ahorro.INE_TABLA_API: tabla(cod="IPC999001")})
+        ahorro.AVISOS.clear()
+        m, d = ahorro.descargar_ine(date(2026, 11, 17))
+        ok(json.loads(d)["COD"] == "IPC999001" and any("respaldo" in a for a in ahorro.AVISOS), "INE: con la serie antigua se usa el respaldo comprobado y se avisa")
+        ahorro._get = falso({ahorro.INE_META: meta(), ahorro.INE_API: datos(hasta=len(meses) - 10), ahorro.INE_TABLA_API: tabla(cod="IPCA8090", mas=0.2)})
+        _para(lambda: ahorro.descargar_ine(date(2026, 11, 17)), "INE: serie antigua y respaldo del IPC armonizado", "IPCA8090")
+        ahorro._get = falso({ahorro.INE_META: meta(), ahorro.INE_API: datos(hasta=len(meses) - 10), ahorro.INE_TABLA_API: tabla(cod="IPC999001", mas=0.2)})
+        _para(lambda: ahorro.descargar_ine(date(2026, 11, 17)), "INE: serie antigua y respaldo con otros valores", "no continúa la serie")
+        ahorro._get = falso({ahorro.INE_META: meta(), ahorro.INE_API: json.dumps({"COD": "IPC290750", "Nombre": nombre, "Data": []}), ahorro.INE_TABLA_API: tabla(cod="IPC999001")})
+        pedidas.clear()
+        _para(lambda: ahorro.descargar_ine(date(2026, 11, 17)), "INE: la serie configurada no trae datos", "no ha devuelto datos")
+        ok(ahorro.INE_TABLA_API not in pedidas, "INE: sin serie configurada no hay con qué comparar y no se usa el respaldo")
+    finally:
+        ahorro._get = original
+        ahorro.AVISOS[:] = avisos
+    ok(ahorro.INE_SERIE == "IPC290750" and ahorro.INE_TABLA == "76134" and ahorro.INE_OPERACION == "30138", "INE: serie y tabla del IPC en vigor (base 2025)")
 
 
 # --------------------------------------------------------------------------- BOE
@@ -276,6 +361,7 @@ def prueba_salida():
     res = calcular_sim({"fecha": "2026-11-03", "marginal": 3.068, "fuente": "Tesoro"})
     h = ahorro.huella(res)
     ok(h == ahorro.huella(res) and h != ahorro.huella(calcular_sim()), "huella: estable y sensible a las letras")
+    ok(res["ipc_serie"] is None and ahorro.huella({**res, "ipc_serie": "IPC290750"}) != h, "huella: cambia si cambia la serie del INE")
     frag = ahorro.fragmento(res, "2026-11-17")
     ok(frag.startswith(f"<!-- ahorro:inicio {h} -->") and frag.rstrip().endswith("<!-- ahorro:fin -->"), "fragmento: marcas con huella")
     ok("rentabilidad real fue del" in frag and "La referencia del Tesoro: Letras a 12 meses" in frag and "octubre de 2026" in frag, "fragmento: lectura, letras y último IPC")
@@ -291,6 +377,11 @@ def prueba_salida():
         ok(all((salida / f).exists() for f in ("fragmento-wp.html", "index.html", "datos/serie.csv", "datos/ultima.json")), "escribir: los cuatro ficheros")
         u = json.loads((salida / "datos" / "ultima.json").read_text(encoding="utf-8"))
         ok(u["huella"] == h and u["mes"] == "2026-09" and u["tipos"]["es_plazo_1a"]["real"] == res["tipos"]["es_plazo_1a"]["real"], "escribir: ultima.json")
+        ok("ipc_serie" in u and u["ipc_serie"] is None, "escribir: ultima.json dice de qué serie del INE sale el IPC")
+        con_serie = {**res, "ipc_serie": "IPC290750"}
+        ok(ahorro.escribir(con_serie, date(2026, 11, 17), salida) is True and json.loads((salida / "datos" / "ultima.json").read_text(encoding="utf-8"))["ipc_serie"] == "IPC290750",
+           "escribir: el cambio de serie del INE reescribe y queda anotado")
+        ok(ahorro.escribir(res, date(2026, 11, 17), salida) is True, "escribir: vuelta a la salida de partida")
         lineas = (salida / "datos" / "serie.csv").read_text(encoding="utf-8").splitlines()
         ok(lineas[0] == "mes,serie,valor" and any(",real_es_plazo_1a," in l for l in lineas) and any(",ipc," in l for l in lineas), "escribir: serie.csv")
         texto = (salida / "fragmento-wp.html").read_text(encoding="utf-8")
