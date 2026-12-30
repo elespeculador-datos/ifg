@@ -61,6 +61,16 @@ def main() -> int:
     x = cn.identificar("TECNICAS REUNIDAS, S.A.", nueva)
     ok(x is not None and x["isin"] == "ES0178165017" and x["ficha"] == "tecnicas-reunidas", "«TECNICAS REUNIDAS, S.A.» → Técnicas Reunidas")
     ok(cn.identificar("CORPORACION ACCIONA ENERGIAS RENOVABLES, S.A.", nueva) is None, "Acciona Energía ya no se atribuye a nadie")
+    # Emisor con su nombre corto detrás, entre paréntesis (criterio de Fichas del 29/12/2026): es el mismo emisor.
+    for emisor, ficha in (("ACCIONA, S.A. (ACCIONA)", "acciona"), ("MAPFRE, S.A. (MAPFRE)", "mapfre"), ("SACYR, S.A. (SACYR)", "sacyr"),
+                          ("NATURGY ENERGY GROUP, S.A. (NATURGY)", "naturgy"), ("INDRA SISTEMAS, S.A. (INDRA SISTEMAS)", "indra")):
+        x, sin = cn.identificar(emisor, nueva), cn.identificar(emisor.split(" (")[0], nueva)
+        ok(x is not None and sin is not None and x["ficha"] == ficha == sin["ficha"], f"«{emisor}» → {ficha}, igual que sin el paréntesis")
+    ok(cn.identificar("CORPORACION ACCIONA ENERGIAS RENOVABLES, S.A. (ACCIONA ENERGIA)", nueva) is None
+       and cn.identificar("OTRA SOCIEDAD, S.A. (ACCIONA, S.A.)", nueva) is None and cn.identificar("(ACCIONA, S.A.)", nueva) is None,
+       "el paréntesis final no atribuye a nadie: solo cuenta el nombre de delante")
+    ok(cn.identificar("ACCIONA (HOLDING), S.A.", nueva) is None and cn.identificar("", nueva) is None and cn.identificar(None, nueva) is None,
+       "un paréntesis en medio no se quita, y un emisor vacío no es de nadie")
     nombres = pd.read_csv(PRUEBAS / "emisores-ibex-2026-11-24.csv", dtype=str, keep_default_na=False)
     ok(len(e) == 35, f"35 empresas en la composición ({len(e)})")
     ok(set(nombres["isin"]) == set(e["isin"]), "el fichero de nombres cubre exactamente las 35")

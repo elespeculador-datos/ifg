@@ -483,8 +483,14 @@ def empresas_fuera(hoy: pd.Timestamp) -> pd.DataFrame:
     return e[(e["fuera_ibex"].str.strip().str.lower() == "si") & ~e["isin"].isin(miembros)].reset_index(drop=True)
 
 
+# La CNMV escribe a veces el emisor con su nombre corto detrás, entre paréntesis: «ACCIONA, S.A. (ACCIONA)», «MAPFRE,
+# S.A. (MAPFRE)», «SACYR, S.A. (SACYR)». Es el mismo emisor (criterio de Fichas del 29/12/2026) y pasa sobre todo en los
+# comunicados que presenta un tercero, como las colocaciones aceleradas. El paréntesis final no cuenta para el alias.
+_PARENTESIS_FINAL = re.compile(r"\s*\([^()]*\)\s*$")
+
+
 def identificar(emisor: str, e: pd.DataFrame) -> pd.Series | None:
-    n = _norm(emisor)
+    n = _norm(_PARENTESIS_FINAL.sub("", emisor or ""))
     for _, x in e.iterrows():
         if re.search(x["patron"], n):
             return x
@@ -549,7 +555,7 @@ def clasificar(categoria: str, texto: str) -> tuple[str, str] | None:
             return "opvs-ampliaciones", "OPV"
         if _hay(todo, " ampliacion de capital ", " aumento de capital ", " nuevas acciones ", " emision de acciones "):
             return "opvs-ampliaciones", "Ampliación de capital"
-        if _hay(todo, " colocacion acelerada ", " accelerated bookbuild ", " colocacion privada ", " colocacion de acciones "):
+        if _hay(todo, " colocacion acelerada ", " accelerated bookbuild ", " accelerated bookbuilding ", " colocacion privada ", " colocacion de acciones "):
             return "opvs-ampliaciones", "Colocación"
     if _hay(todo, " junta ") and not _hay(todo, " resultados del ", " resultados de la sociedad "):
         return None

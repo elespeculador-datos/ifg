@@ -126,7 +126,7 @@ miembros = reales["isin"].tolist()
 listado, todos = raiz / "ibex35.csv", raiz / "comunicados.csv"
 # un nombre de emisor que el alias real de cada empresa reconoce: su nombre con y sin «S.A.», el alias sin anclas o, para
 # las que firman con otra forma social, el nombre con el que figuran en la CNMV
-FIRMA_REAL = {"Ferrovial": "FERROVIAL N.V."}
+FIRMA_REAL = {"Ferrovial": "FERROVIAL N.V.", "Logista": "LOGISTA INTEGRAL, S.A.", "Colonial": "COLONIAL SFL, SOCIMI, S.A."}
 
 
 def firma(e) -> str:
