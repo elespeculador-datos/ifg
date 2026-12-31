@@ -406,6 +406,10 @@ def escribir(filas: list[dict], res: dict, problemas: list[str], nuevas: list[di
     fecha_pub = hoy.isoformat() if cambia else antes.get("fecha_publicacion", hoy.isoformat())
     consultado = hoy.isoformat() if firds else antes.get("consultado", "")
     altas = hoy.isoformat() if nuevas is not None else antes.get("altas_consultadas")
+    # La página dice «consultado el …» junto a la columna «Hoy»: si la fecha de la consulta a FIRDS avanza, el fragmento
+    # se reescribe aunque no cambie ninguna salida. Hasta la 1.3.0 se quedaba con la fecha del último cambio (el
+    # 30/12/2026 el borrador decía «consultado el 23/12/2026» con FIRDS consultado esa misma mañana).
+    otra_consulta = bool(consultado) and consultado != antes.get("consultado")
     _atomico(previo, json.dumps({
         "version": VERSION, "huella": nueva, "fecha_publicacion": fecha_pub, "consultado": consultado,
         "comprobado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "firds_consultado": firds,
@@ -418,7 +422,7 @@ def escribir(filas: list[dict], res: dict, problemas: list[str], nuevas: list[di
         "datos_abiertos": PAGES,
     }, ensure_ascii=False, indent=1))
     desc_pub = csv_descartes(descartes_txt)
-    if not cambia and not forzar and completos:
+    if not cambia and not forzar and completos and not otra_consulta:
         # Los descartes no entran en la huella: al curar uno, su CSV público se actualiza aunque lo demás no cambie.
         if not _publicado(dd / "descartes.csv", desc_pub):
             _atomico(dd / "descartes.csv", desc_pub)
