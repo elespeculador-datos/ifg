@@ -44,7 +44,7 @@ from pathlib import Path
 
 import requests
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 AQUI = Path(__file__).resolve().parent
 REGISTRO = AQUI / "registro.csv"
 DESCARTES = AQUI / "descartes.csv"
@@ -53,6 +53,11 @@ FIRDS_WEB = "https://registers.esma.europa.eu/publication/searchRegister?core=es
 MIC = "XMAD"
 CFI_ACCIONES = ("ESVUFR", "ESVUFB", "ESVUFN", "ESVUFM", "ESNUFR", "ESNUFB")
 DIAS_NUEVAS = 120  # y, como mínimo, desde el 1 de enero del año en curso
+# La búsqueda de altas nuevas en FIRDS solo sirve para curar el registro a mano, y a la hora de la pasada (06:50 UTC)
+# ESMA la deja sin contestar a menudo: 504 el 17, el 21, el 29 y el 31/12/2026, y contestaba en segundos dos horas
+# después. Mientras la última búsqueda buena no tenga más de estos días naturales, el fallo es un aviso y no una
+# incidencia. Tres días cubren un fin de semana detrás de un viernes fallido y paran al segundo día hábil seguido.
+DIAS_SIN_ALTAS = 3
 TIPOS = ("OPV", "OPS", "OPV y OPS", "")
 ESTADOS = ("admitida", "excluida")
 CAMPOS = ["empresa", "nombre_hoy", "isin", "anio", "tipo", "importe_meur", "importe_nota", "fecha_registro_cnmv",
@@ -400,10 +405,11 @@ def escribir(filas: list[dict], res: dict, problemas: list[str], nuevas: list[di
     completos = all((salida / p).exists() for p in ("fragmento-wp.html", "index.html", "datos/salidas.csv", "datos/descartes.csv"))
     fecha_pub = hoy.isoformat() if cambia else antes.get("fecha_publicacion", hoy.isoformat())
     consultado = hoy.isoformat() if firds else antes.get("consultado", "")
+    altas = hoy.isoformat() if nuevas is not None else antes.get("altas_consultadas")
     _atomico(previo, json.dumps({
         "version": VERSION, "huella": nueva, "fecha_publicacion": fecha_pub, "consultado": consultado,
         "comprobado": datetime.now(timezone.utc).isoformat(timespec="seconds"), "firds_consultado": firds,
-        "resumen": res, "problemas": problemas, "nuevas_en_xmad": nuevas,
+        "altas_consultadas": altas, "resumen": res, "problemas": problemas, "nuevas_en_xmad": nuevas,
         "fuente": "CNMV, informes anuales sobre los mercados de valores 2000-2025; ESMA, FIRDS (registers.esma.europa.eu)",
         "condiciones": "CNMV: reutilización citando la fuente (aviso legal). ESMA: reproducción autorizada citando la fuente; "
                        "información transformada, sin respaldo de ESMA (aviso legal de los registros). Elaboración de El "
@@ -437,6 +443,14 @@ def escribir(filas: list[dict], res: dict, problemas: list[str], nuevas: list[di
     return True
 
 
+def ultimas_altas(salida: Path) -> date | None:
+    """Fecha de la última búsqueda de altas nuevas que FIRDS contestó, según la salida anterior; None si no consta."""
+    try:
+        return date.fromisoformat(json.loads((salida / "datos" / "ultima.json").read_text(encoding="utf-8"))["altas_consultadas"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 # --------------------------------------------------------------------------- principal
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -456,7 +470,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR  registro: {ex}")
         return 2
     estados = nuevas = None
-    sin_altas = None
+    sin_altas, altas_caducadas = None, False
     if not a.sin_red:
         with requests.Session() as s:
             try:
@@ -465,11 +479,17 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"ERROR  {ex}")
                 return 2
             # La búsqueda de altas nuevas solo sirve para curar el registro: si FIRDS no la contesta, la página se
-            # escribe igual (el estado de cada salida ya está comprobado) y la pasada termina con código 1 para avisar.
+            # escribe igual (el estado de cada salida ya está comprobado). Termina con código 1, para avisar, solo si
+            # la última búsqueda buena tiene más de DIAS_SIN_ALTAS días o no consta ninguna.
             try:
                 nuevas = nuevas_firds(s, min(hoy - timedelta(days=DIAS_NUEVAS), date(hoy.year, 1, 1)), hoy)
             except ConnectionError as ex:
-                sin_altas = f"FIRDS no ha contestado a la búsqueda de altas nuevas ({ex}); se comprueba en la pasada siguiente"
+                ultima = ultimas_altas(a.salida)
+                dias = (hoy - ultima).days if ultima else None
+                sin_altas = (f"FIRDS no ha contestado a la búsqueda de altas nuevas ({ex}); "
+                             + (f"la última buena es del {ultima.isoformat()}, hace {dias} días" if ultima else "no consta ninguna búsqueda buena")
+                             + "; se comprueba en la pasada siguiente")
+                altas_caducadas = dias is None or dias > DIAS_SIN_ALTAS or dias < 0
     problemas = revisar(filas, estados, nuevas, descartes)
     res = resumen(filas, hoy)
     cambio = escribir(filas, res, problemas, nuevas, not a.sin_red, hoy, a.salida, a.forzar, descartes_txt)
@@ -479,7 +499,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"CURAR  {p}")
     if sin_altas:
         print(f"AVISO  {sin_altas}")
-    return 1 if problemas or sin_altas else 0
+    return 1 if problemas or (sin_altas and altas_caducadas) else 0
 
 
 if __name__ == "__main__":
