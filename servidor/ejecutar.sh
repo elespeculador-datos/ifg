@@ -10,7 +10,8 @@
 #      $SMPRO_COMMIT_PRODUCCION), ejecuta ese commit, que tiene que estar en main; si no existe, trae main con avance
 #      rápido, como siempre (si el servidor tuviera commits propios, avisa y sigue con lo que hay);
 #   3. ejecuta el colector escribiendo en $ESPEC_DATOS_DIR/<colector>, fuera del git;
-#   4. deja el estado de la pasada en $ESPEC_DATOS_DIR/estado/<colector>.json (público, para el Mapa de sistemas);
+#   4. deja el estado de la pasada en $ESPEC_DATOS_DIR/estado/<colector>.json (público, para el Mapa de sistemas),
+#      con el número de avisos que la pasada ha escrito en el registro;
 #   5. si falla, abre o comenta la incidencia <colector>-fallido en GitHub (servidor/avisar.sh); si va bien, la cierra.
 # El registro de cada pasada queda en $ESPEC_DATOS_DIR/registro/<colector>-AAAA-MM-DD.log.
 set -u
@@ -24,6 +25,8 @@ export ESPEC_DATOS_DIR ESPEC_DATOS_BASE
 PYTHON="${SMPRO_PYTHON:-python3}"
 mkdir -p "$ESPEC_DATOS_DIR/registro" "$ESPEC_DATOS_DIR/estado"
 REGISTRO="$ESPEC_DATOS_DIR/registro/$COLECTOR-$(date -u +%F).log"
+# Dónde empieza esta pasada en el registro del día, para contar solo sus avisos.
+DESDE="$(wc -c 2>/dev/null <"$REGISTRO" || echo 0)"; DESDE="${DESDE//[^0-9]/}"; DESDE="${DESDE:-0}"
 exec >>"$REGISTRO" 2>&1
 echo "== $(date -u +'%F %T') UTC · $COLECTOR · inicio"
 INICIO_ISO="$(date -u +'%FT%TZ')"
@@ -40,10 +43,15 @@ if command -v flock >/dev/null 2>&1; then
 fi
 
 # estado <resultado> <codigo>: escribe $ESPEC_DATOS_DIR/estado/<colector>.json de forma atómica (sin rutas ni texto del registro).
+# «avisos» es cuántas líneas de aviso ha dejado esta pasada en el registro (las que empiezan por «::warning::» o por
+# «AVISO»): solo el número, nunca el texto. Una pasada puede terminar bien y estar usando un respaldo; hasta el
+# 29/12/2026 eso solo se veía leyendo el registro en el servidor (así pasó un mes el IPC armonizado por IPC en ahorro).
 estado() {
-  local tmp="$ESPEC_DATOS_DIR/estado/.$COLECTOR.json.tmp"
-  printf '{"colector":"%s","inicio":"%s","fin":"%s","resultado":"%s","codigo":%s,"commit":"%s"}\n' \
-    "$COLECTOR" "$INICIO_ISO" "$(date -u +'%FT%TZ')" "$1" "$2" "$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo desconocido)" >"$tmp" \
+  local tmp="$ESPEC_DATOS_DIR/estado/.$COLECTOR.json.tmp" avisos
+  avisos="$(tail -c "+$((DESDE + 1))" "$REGISTRO" 2>/dev/null | grep -c -E '^(::warning::|AVISO)')"
+  [[ "$avisos" =~ ^[0-9]+$ ]] || avisos=0
+  printf '{"colector":"%s","inicio":"%s","fin":"%s","resultado":"%s","codigo":%s,"commit":"%s","avisos":%s}\n' \
+    "$COLECTOR" "$INICIO_ISO" "$(date -u +'%FT%TZ')" "$1" "$2" "$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo desconocido)" "$avisos" >"$tmp" \
     && mv -f "$tmp" "$ESPEC_DATOS_DIR/estado/$COLECTOR.json"
 }
 
@@ -62,6 +70,10 @@ if [ -s "$FIJADO" ]; then
     MOTIVO="el commit $OBJETIVO no existe en el repositorio"
   elif ! git merge-base --is-ancestor "$OBJETIVO" origin/main; then
     MOTIVO="el commit $OBJETIVO no está en main"
+  elif ! git show "$OBJETIVO:servidor/ejecutar.sh" 2>/dev/null | grep -q 'SMPRO_COMMIT_PRODUCCION'; then
+    # Un commit anterior a esta lógica trae un ejecutar.sh que no conoce el fichero: correría una pasada con él y la
+    # siguiente volvería sola a la punta de main. El primero que se puede fijar es b4c58bf (27/12/2026).
+    MOTIVO="el commit $OBJETIVO es anterior al commit de producción fijado (su ejecutar.sh no conoce este fichero); el primero que vale es b4c58bf"
   elif [ "$(git rev-parse HEAD)" != "$(git rev-parse "$OBJETIVO^{commit}")" ] && ! git checkout --quiet --detach "$OBJETIVO"; then
     MOTIVO="git checkout del commit $OBJETIVO ha fallado"
   fi
