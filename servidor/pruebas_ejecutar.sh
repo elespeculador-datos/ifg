@@ -19,6 +19,10 @@ ok() { N=$((N+1)); if eval "$1"; then :; else FALLOS=$((FALLOS+1)); echo "FALLA:
 export GIT_AUTHOR_NAME=prueba GIT_AUTHOR_EMAIL=p@p GIT_COMMITTER_NAME=prueba GIT_COMMITTER_EMAIL=p@p
 git init -q -b main "$T/trabajo"
 mkdir -p "$T/trabajo/servidor" "$T/trabajo/demo"
+# V0: un commit anterior a la lógica del commit fijado. Su ejecutar.sh no conoce el fichero.
+printf '#!/usr/bin/env bash\necho "ejecutar.sh de antes del commit fijado"\n' > "$T/trabajo/servidor/ejecutar.sh"
+git -C "$T/trabajo" add -A && git -C "$T/trabajo" commit -q -m "v0, sin commit fijado"
+V0="$(git -C "$T/trabajo" rev-parse HEAD)"
 cp "$AQUI/ejecutar.sh" "$AQUI/avisar.sh" "$T/trabajo/servidor/"
 version() {  # version <n>: commit en el que demo.py escribe «v<n>»
   cat > "$T/trabajo/demo/demo.py" <<EOF
@@ -69,6 +73,13 @@ git -C "$T/servidor" fetch -q origin otra   # el commit está en el clon, pero n
 echo "$FUERA" > "$FIJ"
 pasar; ok '[ "$(leida)" = v3 ]' "commit fuera de main: no se ejecuta"
 ok 'registro | grep -q "no está en main"' "commit fuera de main: aviso en el registro"
+# Un commit de main, pero anterior a esta lógica: fijarlo dejaría la pasada siguiente en la punta de main sin avisar.
+echo "$V0" > "$FIJ"
+pasar; ok '[ "$(leida)" = v3 ]' "commit anterior a la lógica del fichero: no se ejecuta"
+ok '[ "$(git -C "$T/servidor" rev-parse HEAD)" = "$V3" ]' "commit anterior a la lógica del fichero: el checkout no se mueve"
+ok 'registro | grep -q "es anterior al commit de producción fijado"' "commit anterior a la lógica del fichero: aviso en el registro"
+# dos líneas de aviso en esa pasada: la de ejecutar.sh y la de avisar.sh, que sin token lo dice en el registro
+ok 'grep -q "\"avisos\":2[,}]" "$DATOS/estado/demo.json"' "los avisos del propio ejecutar.sh cuentan en el estado de esa pasada"
 echo "0123456789abcdef0123456789abcdef01234567" > "$FIJ"
 pasar; ok '[ "$(leida)" = v3 ]' "commit inexistente: sigue con el código actual"
 ok 'registro | grep -q "no existe en el repositorio"' "commit inexistente: aviso en el registro"
@@ -80,6 +91,34 @@ ok 'git -C "$T/servidor" symbolic-ref -q HEAD >/dev/null' "el checkout vuelve a 
 : > "$FIJ"
 V5="$(version 5)"; git -C "$T/trabajo" push -q origin main
 pasar; ok '[ "$(leida)" = v5 ]' "fichero vacío = sin fichero (v5)"
+
+# 5. Avisos de la pasada en el estado: solo el número, y solo los de esa pasada
+ok 'grep -q "\"avisos\":0[,}]" "$DATOS/estado/demo.json"' "pasada sin avisos: avisos 0 (los de pasadas anteriores del día no cuentan)"
+cat > "$T/trabajo/demo/demo.py" <<'EOF'
+import sys, pathlib
+salida = pathlib.Path(sys.argv[sys.argv.index("--salida") + 1]); salida.mkdir(parents=True, exist_ok=True)
+(salida / "version.txt").write_text("v6")
+print("::warning::demo: la serie se queda antigua, se usa el respaldo")
+print("AVISO  demo: otra cosa que mirar")
+print("demo: una línea normal que nombra un ::warning:: y un AVISO a mitad")
+print("::warning::demo: segundo aviso")
+EOF
+git -C "$T/trabajo" add -A && git -C "$T/trabajo" commit -q -m v6 && git -C "$T/trabajo" push -q origin main
+pasar; ok '[ "$(leida)" = v6 ]' "pasada con avisos: termina bien (v6)"
+ok 'grep -q "\"resultado\":\"correcto\",\"codigo\":0" "$DATOS/estado/demo.json"' "pasada con avisos: el resultado sigue siendo correcto"
+ok 'grep -q "\"avisos\":3[,}]" "$DATOS/estado/demo.json"' "pasada con avisos: el estado cuenta los tres, no la línea que solo los nombra"
+ok '! grep -q "respaldo" "$DATOS/estado/demo.json"' "el estado no lleva el texto de los avisos"
+ok 'python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d[\"avisos\"]==3 and d[\"codigo\"]==0 and d[\"colector\"]==\"demo\"" "$DATOS/estado/demo.json"' "el estado sigue siendo JSON válido"
+pasar; ok 'grep -q "\"avisos\":3[,}]" "$DATOS/estado/demo.json"' "otra pasada igual: tres otra vez, no seis"
+V7="$(version 7)"; git -C "$T/trabajo" push -q origin main
+pasar; ok 'grep -q "\"avisos\":0[,}]" "$DATOS/estado/demo.json"' "la pasada siguiente sin avisos vuelve a 0"
+cat > "$T/trabajo/demo/demo.py" <<'EOF'
+import sys
+print("::warning::demo: aviso antes de fallar")
+sys.exit(4)
+EOF
+git -C "$T/trabajo" add -A && git -C "$T/trabajo" commit -q -m v8 && git -C "$T/trabajo" push -q origin main
+pasar; ok 'grep -q "\"resultado\":\"fallo\",\"codigo\":4" "$DATOS/estado/demo.json" && grep -q "\"avisos\":1[,}]" "$DATOS/estado/demo.json"' "pasada fallida: código 4 y su aviso contado"
 
 echo "$((N - FALLOS))/$N comprobaciones correctas"
 [ "$FALLOS" -eq 0 ]
