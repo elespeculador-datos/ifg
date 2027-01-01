@@ -299,12 +299,95 @@ with tempfile.TemporaryDirectory() as d:
             ses = Sesion504("altas")
             sb.requests.Session = lambda: ses
             (sal / "fragmento-wp.html").unlink()
-            ok(sb.main(args) == 1 and (sal / "fragmento-wp.html").exists(),
-               "si FIRDS no contesta a las altas, escribe la página y termina en 1")
+            # 29 y 31/12/2026: otra vez 504 a las 06:50 UTC, con la búsqueda contestando en segundos dos horas después.
+            # Si la última búsqueda buena es reciente, es un aviso y no una incidencia.
+            ult = sal / "datos/ultima.json"
+            antes = json.loads(ult.read_text(encoding="utf-8"))
+            ok(antes["altas_consultadas"] == "2026-12-02" and sb.ultimas_altas(sal) == date(2026, 12, 2), "la pasada buena anota la fecha de la búsqueda de altas")
+            import contextlib, io
+
+            def pasada(dia: str) -> tuple[int, str]:
+                salida_txt = io.StringIO()
+                with contextlib.redirect_stdout(salida_txt):
+                    codigo = sb.main(args[:-1] + [dia])
+                return codigo, salida_txt.getvalue()
+
+            codigo, texto = pasada("2026-12-02")
+            ok(codigo == 0 and (sal / "fragmento-wp.html").exists() and "AVISO  FIRDS no ha contestado a la búsqueda de altas nuevas" in texto
+               and "la última buena es del 2026-12-02, hace 0 días" in texto,
+               f"si FIRDS no contesta a las altas el mismo día de una búsqueda buena: escribe la página, avisa y termina en 0 ({codigo})")
             ok(esperas == [15, 30, 60] and sum(1 for c in ses.consultas if c[1]) == 4,
                f"altas: cuatro intentos con esperas de 15, 30 y 60 s ({esperas})")
-            u = json.loads((sal / "datos/ultima.json").read_text(encoding="utf-8"))
+            u = json.loads(ult.read_text(encoding="utf-8"))
             ok(u["firds_consultado"] and u["consultado"] == HOY.isoformat(), "con el estado de FIRDS al día, consultado = hoy")
+            ok(u["altas_consultadas"] == "2026-12-02" and u["nuevas_en_xmad"] is None, "sin búsqueda de altas, su fecha no avanza")
+            codigo, texto = pasada("2026-12-05")
+            ok(codigo == 0 and "hace 3 días" in texto and json.loads(ult.read_text(encoding="utf-8"))["altas_consultadas"] == "2026-12-02",
+               f"tres días sin altas (viernes fallido y fin de semana): todavía aviso, código 0 ({codigo})")
+            codigo, texto = pasada("2026-12-06")
+            ok(codigo == 1 and "hace 4 días" in texto, f"cuatro días sin altas: código 1, se abre la incidencia ({codigo})")
+            codigo, texto = pasada("2026-12-01")
+            ok(codigo == 1, f"una fecha de altas posterior a la de la pasada no vale como reciente ({codigo})")
+            guardado = ult.read_text(encoding="utf-8")
+            sin_fecha = json.loads(guardado)
+            del sin_fecha["altas_consultadas"]
+            ult.write_text(json.dumps(sin_fecha), encoding="utf-8")
+            codigo, texto = pasada("2026-12-02")
+            ok(codigo == 1 and "no consta ninguna búsqueda buena" in texto and sb.ultimas_altas(sal) is None,
+               f"salida anterior sin fecha de altas (versión 1.3.0): código 1 ({codigo})")
+            ult.write_text("{no es json", encoding="utf-8")
+            ok(sb.ultimas_altas(sal) is None and pasada("2026-12-02")[0] == 1, "ultima.json ilegible: sin fecha, código 1")
+            ult.unlink()
+            ok(sb.ultimas_altas(sal) is None and pasada("2026-12-02")[0] == 1, "sin salida anterior: código 1")
+            # una búsqueda buena después de los fallos vuelve a poner la fecha, y un problema de verdad sigue parando
+            esperas.clear()
+            sb.requests.Session = lambda: Sesion({"ES0000000010": True, "ES0000000002": True}, [])
+            codigo, texto = pasada("2026-12-07")
+            ok(codigo == 0 and "AVISO" not in texto and sb.ultimas_altas(sal) == date(2026, 12, 7), f"la búsqueda buena siguiente pone la fecha al día ({codigo})")
+
+            class Sesion504Mala(Sesion504):
+                def __init__(self):
+                    super().__init__("altas")
+                    self.vivos = {"ES0000000010": True, "ES0000000002": False}
+
+            mala = Sesion504Mala()
+            sb.requests.Session = lambda: mala
+            codigo, texto = pasada("2026-12-07")
+            ok(codigo == 1 and "CURAR" in texto and "AVISO" in texto, f"con altas sin contestar pero una admitida que FIRDS ya no tiene: código 1 ({codigo})")
+            esperas.clear()
+            sb.requests.Session = lambda: Sesion({"ES0000000010": True, "ES0000000002": True}, [])
+            # La fecha de «consultado el …» de la página avanza con cada consulta a FIRDS, aunque no cambie ninguna salida.
+            frag = sal / "fragmento-wp.html"
+            ok(pasada("2026-12-08")[0] == 0 and "consultado el 08/12/2026" in frag.read_text(encoding="utf-8"), "la página dice el día de la última consulta a FIRDS")
+            u8 = json.loads(ult.read_text(encoding="utf-8"))
+            mt8 = frag.stat().st_mtime_ns
+            codigo, texto = pasada("2026-12-08")
+            ok(codigo == 0 and frag.stat().st_mtime_ns == mt8 and "sin cambios" in texto, "otra pasada el mismo día no reescribe la página")
+            codigo, texto = pasada("2026-12-09")
+            u9 = json.loads(ult.read_text(encoding="utf-8"))
+            ok(codigo == 0 and frag.stat().st_mtime_ns != mt8 and "consultado el 09/12/2026" in frag.read_text(encoding="utf-8")
+               and "consultado el 08/12/2026" not in frag.read_text(encoding="utf-8"),
+               "al día siguiente, sin cambios en las salidas, la página pasa a decir la consulta nueva")
+            ok(u9["huella"] == u8["huella"] and u9["fecha_publicacion"] == u8["fecha_publicacion"] and u9["consultado"] == "2026-12-09"
+               and f"Datos actualizados el {u8['fecha_publicacion'][8:]}/{u8['fecha_publicacion'][5:7]}/{u8['fecha_publicacion'][:4]}" in frag.read_text(encoding="utf-8"),
+               "la fecha de «datos actualizados» sigue siendo la del último cambio de los datos")
+            mt9 = frag.stat().st_mtime_ns
+            salida_txt = io.StringIO()
+            with contextlib.redirect_stdout(salida_txt):
+                codigo = sb.main(args[:-1] + ["2026-12-10", "--sin-red"])
+            ok(codigo == 0 and frag.stat().st_mtime_ns == mt9 and json.loads(ult.read_text(encoding="utf-8"))["consultado"] == "2026-12-09",
+               "una pasada sin consultar FIRDS no mueve la fecha ni reescribe la página")
+            sb.requests.Session = lambda: Sesion504("altas")
+            codigo, texto = pasada("2026-12-10")
+            ok(codigo == 0 and "consultado el 10/12/2026" in frag.read_text(encoding="utf-8") and "AVISO" in texto,
+               "con el estado comprobado y las altas sin contestar, la fecha de consulta también avanza")
+            esperas.clear()
+            sb.requests.Session = lambda: Sesion({"ES0000000010": True, "ES0000000002": True}, [])
+            ult.unlink()
+            frag.unlink()
+            ok(pasada("2026-12-02")[0] == 0, "vuelta al estado de partida")
+            ses = Sesion504("altas")
+            sb.requests.Session = lambda: ses
             esperas.clear()
             sb.requests.Session = lambda: Sesion504("todo")
             ok(sb.main(args) == 2, "si FIRDS no contesta al estado de las salidas, termina en 2 sin escribir")
