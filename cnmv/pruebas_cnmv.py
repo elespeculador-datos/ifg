@@ -314,6 +314,11 @@ def pruebas_clasificacion() -> None:
         ok(cn.clasificar("Otra información relevante", texto) == ("resultados", "Fecha de resultados"), f"convocatoria, no resultados: «{texto[:40]}…»")
     for texto in ("Balance energético 3T 2026", "Repsol publica datos operativos provisionales correspondientes al tercer trimestre de 2026"):
         ok(cn.clasificar("Sobre negocio y situación financiera", texto) is None, f"datos operativos, no resultados: «{texto[:40]}…»")
+    for texto in ("Tussen de Grachten, B.V. announces the launch of an accelerated bookbuilding offering",
+                  "Tussen de Grachten, B.V. announces the result of the accelerated bookbuilding offering",
+                  "Launch of an accelerated bookbuild of shares"):
+        ok(cn.clasificar("Sobre colocaciones significativas de instrumentos financieros", texto) == ("opvs-ampliaciones", "Colocación"),
+           f"colocación acelerada comunicada en inglés: «{texto[:45]}…»")
     ok(cn.clasificar("Otra información relevante", "MERLIN - Dividendo a cuenta 2026") == ("dividendos", "Dividendo"), "los dividendos no cambian")
     ok(cn.clasificar("Total número de derechos de voto y de capital", "Ampliación y reducción de capital simultánea para 2ª ejecución "
                      "del dividendo opcional aprobado por la JGA de 9 de mayo de 2025") == ("dividendos", "Dividendo flexible"),
